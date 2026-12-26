@@ -1,0 +1,22 @@
+@import "tailwindcss";
+@theme {
+  --font-sans: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  --color-ink: #17261f; --color-mute: #5b6b63; --color-line: #dbe3de; --color-paper: #f5f7f5;
+  --color-pine: #14533c; --color-pine-dark: #0e3d2c; --color-tint: #e5f0ea; --color-saffron: #b4530a; --color-danger: #a92a22;
+}
+@layer base {
+  body { @apply bg-paper text-ink antialiased; }
+  h1 { @apply text-2xl font-semibold tracking-tight; } h2 { @apply text-lg font-semibold; }
+  :focus-visible { outline: 2px solid var(--color-pine); outline-offset: 2px; }
+  button { cursor: pointer; }
+}
+@layer components {
+  .card { @apply rounded-xl border border-line bg-white p-5; }
+  .btn { @apply inline-flex min-h-11 items-center justify-center rounded-lg bg-pine px-4 py-2 font-medium text-white hover:bg-pine-dark disabled:cursor-not-allowed disabled:opacity-60; }
+  .btn-quiet { @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-white px-4 py-2 font-medium hover:bg-paper disabled:opacity-60; }
+  .input { @apply block min-h-11 w-full rounded-lg border border-[#8b9a92] bg-white px-3 py-2; }
+  .input[aria-invalid="true"] { @apply border-danger; }
+  .label { @apply mb-1 block text-sm font-medium; }
+  .link { @apply font-medium text-pine underline underline-offset-2; }
+  .err { @apply mt-1 text-sm text-danger; }
+}
