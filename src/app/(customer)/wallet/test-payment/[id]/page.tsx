@@ -12,7 +12,7 @@ export default async function Page({ params, searchParams }: SP & { params: Prom
   if (!t) notFound();
   if (t.status !== "pending") redirect(`/wallet?topup=${t.status}`);
   return <><Head title="Test payment" /><section className="card max-w-lg"><p className="rounded-lg bg-amber-50 p-3 font-medium text-saffron">This is a test. No real money is taken.</p>
-    <p className="mt-5 text-mute">Amount</p><p className="text-3xl font-semibold tabular-nums">{rupees(t.amount_paise)}</p><p className="mb-5 mt-1 text-mute">Expires {when(t.expires_at)}</p>
+    <p className="mt-5 text-mute">Amount</p><p className="num text-[2rem]">{rupees(t.amount_paise)}</p><p className="mb-5 mt-1 text-mute">Expires {when(t.expires_at)}</p>
     <form action={settleTestAction} className="flex flex-wrap gap-2"><input type="hidden" name="id" value={t.id} /><input type="hidden" name="order" value={one((await searchParams).order) ?? ""} />
       <button className="btn" name="result" value="paid">Pretend payment worked</button><button className="btn-quiet" name="result" value="failed">Pretend payment failed</button></form></section></>;
 }

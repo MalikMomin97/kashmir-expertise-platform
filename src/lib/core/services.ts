@@ -53,6 +53,24 @@ export async function saveService(db: Db, id: string | null, raw: unknown, by: s
   return { ok: true as const, id: r.id as string };
   });
 }
+/** Orders point at their service, so one that has been used can only be switched off. */
+export async function deleteService(db: Db, id: string, by: string): Promise<Result<object>> {
+  if (!z.uuid().safeParse(id).success) return fail("form", "This service no longer exists.");
+  return db.tx(async (q) => {
+    const [s] = await q.query<Service>("select * from services where id=$1 for update", [id]);
+    if (!s) return fail("form", "This service no longer exists.");
+    const [used] = await q.query("select 1 from orders where service_id=$1 limit 1", [id]);
+    if (used) return fail("form", "Customers have orders or drafts for this service, so it can’t be deleted. To hide it, choose Edit and untick “Customers can order this”.");
+    await q.query("delete from services where id=$1", [id]);
+    await log(q, by, "Deleted service", s.name, `${startingPrice(s)}, ${s.active ? "on" : "off"}`);
+    return { ok: true as const };
+  });
+}
+/** Goes through `saveService`, so a service that is not ready (no price, no approval) cannot be switched on. */
+export async function setServiceActive(db: Db, id: string, active: boolean, by: string) {
+  const s = await getService(db, id);
+  return s ? saveService(db, id, { ...s, active }, by) : fail("form", "This service no longer exists.");
+}
 export const listServices = (db: Db, activeOnly: boolean) =>
   db.query<Service>("select * from services where active or not $1::boolean order by sort, name", [activeOnly]);
 export async function getService(db: Db, id: string) {

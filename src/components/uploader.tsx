@@ -31,7 +31,7 @@ export function Uploader({ id, label, optional, files, onChange, max, onBusy, er
   const shown = problem || error;
   return <div><label className="label" htmlFor={id}>{label}{optional && <span className="font-normal text-mute"> (optional)</span>}</label>
     <input ref={picker} id={id} type="file" multiple={max > 1} disabled={busy} accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => add(e.target.files)} aria-invalid={!!shown} aria-describedby={shown ? `${id}-e` : undefined}
-      className="block w-full text-mute file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-white file:px-4 file:font-medium file:text-ink" />
+      className="block w-full cursor-pointer rounded-2xl border-2 border-dashed border-sky/50 bg-tint/40 p-5 text-mute transition-colors hover:bg-tint file:mr-3 file:min-h-11 file:cursor-pointer file:rounded-full file:border file:border-solid file:border-line file:bg-white file:px-4 file:font-semibold file:text-ink" />
     <p className="mt-1 text-sm text-mute" aria-live="polite">{busy ? "Uploading…" : "JPG, PNG, WEBP or PDF, up to 20 MB."}</p>{shown && <p role="alert" id={`${id}-e`} className="err">{shown}</p>}
     <ul>{files.map((f) => <li key={f.id} className="flex items-center justify-between gap-3 border-t border-line first:border-0"><span className="min-w-0 break-all">{f.name} <span className="text-sm text-mute">{fileSize(f.size)}</span></span>
       <button type="button" className="min-h-11 px-2 text-danger underline" aria-label={`Remove ${f.name}`} onClick={() => onChange(files.filter((x) => x.id !== f.id))}>Remove</button></li>)}</ul></div>;

@@ -13,3 +13,11 @@ export async function report(db: Db, from: string, to: string) {
   return { orders: orders as { placed: number; completed: number; cancelled: number }, sales: 0 - (m("charge") + m("delivery_charge")), refunds: m("refund"), net: 0 - (m("charge") + m("delivery_charge") + m("refund")),
     topups: m("topup"), credits: m("manual_credit"), debits: 0 - m("manual_debit"), services: services.map((s) => ({ ...s, paise: Number(s.paise) })) };
 }
+/** The last six calendar months in India, oldest first, from the same ledger entries as `report`. */
+export async function monthlyRevenue(db: Db) {
+  const rows = await db.query<{ month: string; paise: string }>(`select to_char(m,'YYYY-MM') "month", coalesce(-sum(e.amount_paise),0)::text paise
+    from generate_series(date_trunc('month', now() at time zone 'Asia/Kolkata') - interval '5 months', date_trunc('month', now() at time zone 'Asia/Kolkata'), interval '1 month') m
+    left join wallet_entries e on e.type in ('charge','delivery_charge','refund') and e.created_at >= m at time zone 'Asia/Kolkata' and e.created_at < (m + interval '1 month') at time zone 'Asia/Kolkata'
+    group by m order by m`);
+  return rows.map((r) => ({ month: r.month, paise: Number(r.paise) }));
+}

@@ -6,3 +6,5 @@ export const indiaDate = (addDays = 0) => new Date(Date.now() + 19800000 + addDa
 export const day = (d: Date | string) => new Date(d).toLocaleDateString("en-IN", { timeZone: typeof d === "string" ? "UTC" : undefined, day: "numeric", month: "short", year: "numeric" });
 /** A database calendar date as YYYY-MM-DD. */
 export const isoDay = (d: Date | string) => typeof d === "string" ? d.slice(0, 10) : `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** By the clock in India, wherever the server is. */
+export const greeting = (now = Date.now()) => { const h = new Date(now + 19800000).getUTCHours(); return h >= 4 && h < 12 ? "Good morning" : h >= 12 && h < 17 ? "Good afternoon" : "Good evening"; };

@@ -41,6 +41,19 @@ export function priceOrder(s: Pick<Service, "pricing" | "fields">, input: OrderI
   return { errors, paise, summary };
 }
 
+/** How the total is made up, for showing beside it. The lines always add up to `total`. */
+export function priceLines(s: Pick<Service, "pricing" | "fields" | "name">, input: OrderInput, total: number | null): { label: string; paise: number }[] {
+  if (total === null || !input.quantity) return [];
+  const area = s.pricing.mode === "area" ? input.width! * input.height! : 1, times = area * input.quantity, lines = [{ label: `${s.name}, ${input.quantity} × ${s.pricing.unitLabel}`, paise: Math.round(s.pricing.basePaise * times) }];
+  for (const f of s.fields) {
+    const o = f.type === "select" && f.options.find((x) => x.label === input.options[f.key]);
+    if (o) lines.push({ label: `${f.label}: ${o.label}`, paise: Math.round(o.addPaise * times) });
+  }
+  const rest = total - lines.reduce((n, l) => n + l.paise, 0);
+  if (Math.abs(rest) >= 100) lines.push({ label: "To reach the smallest order charge", paise: rest }); else lines[0].paise += rest;
+  return lines;
+}
+
 export const rupees = (p: number) =>
   "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
 

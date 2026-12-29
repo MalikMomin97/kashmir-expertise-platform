@@ -1,12 +1,13 @@
-import { Empty, Filters, Head, OrderList, Pages, one, type SP } from "@/components/ui";
-import { listOrders } from "@/lib/core/orders";
+import { Empty, Filters, Head, OrderTable, Pages, Stats, one, type SP } from "@/components/ui";
+import { countByStatus, listOrders } from "@/lib/core/orders";
 import { STATUSES, type Status } from "@/lib/core/types";
 import { getDb, requireStaff } from "@/lib/server";
 export const metadata = { title: "Orders" };
 export default async function Page({ searchParams }: SP) {
   await requireStaff("orders");
-  const sp = await searchParams, q = one(sp.q), status = one(sp.status);
-  const r = await listOrders(await getDb(), { q, status, page: Number(one(sp.page)) });
-  return <><Head title="Orders" /><Filters q={q} status={status} options={(Object.keys(STATUSES) as Status[]).filter((s) => s !== "draft")} placeholder="Order number, customer name or mobile" />
-    {r.rows.length ? <OrderList rows={r.rows} base="/admin/orders" admin /> : <Empty>{q || status ? "No orders match this search." : "No orders yet."}</Empty>}<Pages page={r.page} pages={r.pages} params={{ q, status }} /></>;
+  const sp = await searchParams, q = one(sp.q), status = one(sp.status), db = await getDb(), n = await countByStatus(db);
+  const r = await listOrders(db, { q, status, page: Number(one(sp.page)) }), at = (s: Status) => `/admin/orders?status=${s}`;
+  return <><Head title="Orders" /><div className="mb-5"><Stats items={[["New orders", n.received ?? 0, at("received")], ["Design approval", n.design_approval ?? 0, at("design_approval")], ["In progress", n.in_progress ?? 0, at("in_progress")], ["Quotes to send", n.quote_requested ?? 0, at("quote_requested")]]} /></div>
+    <Filters q={q} status={status} options={(Object.keys(STATUSES) as Status[]).filter((s) => s !== "draft")} placeholder="Order number, customer name or mobile" />
+    {r.rows.length ? <div className="card"><OrderTable rows={r.rows} base="/admin/orders" admin /></div> : <Empty>{q || status ? "No orders match this search." : "No orders yet."}</Empty>}<Pages page={r.page} pages={r.pages} params={{ q, status }} /></>;
 }

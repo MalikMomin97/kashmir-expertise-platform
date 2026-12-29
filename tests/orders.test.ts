@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { beforeAll, expect, test } from "vitest";
 import * as O from "../src/lib/core/orders.ts";
 import * as F from "../src/lib/core/files.ts";
-import { priceOrder } from "../src/lib/core/pricing.ts";
-import { saveService } from "../src/lib/core/services.ts";
+import { priceLines, priceOrder } from "../src/lib/core/pricing.ts";
+import { deleteService, getService, saveService, setServiceActive } from "../src/lib/core/services.ts";
+import { monthlyRevenue, report } from "../src/lib/core/reports.ts";
 import { setup } from "./helpers.ts";
 let t: Awaited<ReturnType<typeof setup>>;
 beforeAll(async () => { t = await setup(); });
@@ -99,4 +100,40 @@ test("service editor refuses broken setups", async () => {
   expect((await saveService(t.db, s.id, { ...s, pricing: { ...s.pricing, basePaise: -1 } })).ok).toBe(false);
   expect((await saveService(t.db, s.id, { ...s, pricing: { ...s.pricing, basePaise: 0 } })).ok).toBe(false);
   expect((await saveService(t.db, s.id, { ...s, fields: [{ ...s.fields[0], options: [] }] })).ok).toBe(false);
+});
+test("an unused service can be deleted; one with orders or drafts cannot", async () => {
+  const u = await t.user(), made = await saveService(t.db, null, { ...t.svc("Plastic cards"), name: "Delete test" }, null);
+  if (!made.ok) throw new Error();
+  const draft = { ...cards(), serviceId: made.id, input: input({ sides: "One side" }), expectedPaise: null };
+  expect((await O.saveOrder(t.db, u, draft, false)).ok).toBe(true);
+  expect(await deleteService(t.db, made.id, u)).toMatchObject({ ok: false, errors: { form: expect.stringContaining("can’t be deleted") } });
+  expect(await getService(t.db, made.id)).not.toBeNull();
+  await O.deleteDraft(t.db, u, draft.id);
+  expect((await deleteService(t.db, made.id, u)).ok).toBe(true);
+  expect(await getService(t.db, made.id)).toBeNull();
+  expect((await deleteService(t.db, made.id, u)).ok).toBe(false);
+  expect(await t.db.query("select 1 from activity_log where action='Deleted service' and record='Delete test'")).toHaveLength(1);
+});
+test("price lines always add up to the total", () => {
+  const flex = t.svc("Flex banner"), o = { material: "Star flex", finish: "Eyelets" };
+  for (const [s, i] of [[t.svc("Visiting cards"), cards().input], [flex, input(o, 2, 6, 4.5)], [flex, input(o, 1, 1, 1)], [flex, input(o, 3, 3.33, 7.77)]] as const) {
+    const total = priceOrder(s, i).paise!;
+    expect(priceLines(s, i, total).reduce((n, l) => n + l.paise, 0)).toBe(total);
+  }
+  expect(priceLines(flex, input(o, 1), null)).toEqual([]);
+});
+test("switching a service on still needs an approval for CSC services", async () => {
+  const u = await t.user(), [csc] = await t.db.query("select id from services where category='csc' limit 1"), s = t.svc("Bill books");
+  expect((await setServiceActive(t.db, csc.id as string, true, u)).ok).toBe(false);
+  expect((await setServiceActive(t.db, s.id, false, u)).ok).toBe(true);
+  expect(await getService(t.db, s.id)).toMatchObject({ active: false, pricing: s.pricing, fields: s.fields });
+  await setServiceActive(t.db, s.id, true, u);
+});
+test("monthly revenue covers six months and agrees with the report", async () => {
+  const months = await monthlyRevenue(t.db), today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+  expect(months).toHaveLength(6);
+  expect(months[5].month).toBe(today.slice(0, 7));
+  const r = (await report(t.db, today.slice(0, 8) + "01", today))!;
+  expect(r.net).toBeGreaterThan(0);
+  expect(months[5].paise).toBe(r.net);
 });

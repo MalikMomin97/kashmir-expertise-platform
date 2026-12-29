@@ -7,7 +7,7 @@ import * as O from "@/lib/core/orders";
 import * as Qt from "@/lib/core/quotes";
 import * as W from "@/lib/core/wallet";
 import { rupees } from "@/lib/core/pricing";
-import { saveService } from "@/lib/core/services";
+import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { sendMail } from "@/lib/mail";
 import { z } from "zod";
 import QRCode from "qrcode";
@@ -100,6 +100,20 @@ export async function saveServiceAction(id: string | null, data: unknown) {
   if (!r.ok) return { errors: r.errors };
   changed();
   redirect("/admin/services?saved=1");
+}
+export async function setServiceActiveAction(id: string, active: boolean): Promise<{ error?: string }> {
+  const u = await requireStaff("services");
+  const r = await setServiceActive(await getDb(), String(id), active === true, u.id);
+  if (!r.ok) return { error: Object.values(r.errors)[0] };
+  changed();
+  return {};
+}
+export async function deleteServiceAction(id: string): Promise<{ error?: string }> {
+  const u = await requireStaff("services");
+  const r = await deleteService(await getDb(), String(id), u.id);
+  if (!r.ok) return { error: Object.values(r.errors)[0] };
+  changed();
+  redirect("/admin/services?deleted=1");
 }
 export async function blockAction(f: FormData) {
   const u = await requireStaff("customers");

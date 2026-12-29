@@ -1,25 +1,29 @@
 import Link from "next/link";
+import { Ticks } from "./charts";
 import { STATUSES, type FileRow, type Order, type Status, type SummaryLine } from "@/lib/core/types";
 import type { OrderListItem } from "@/lib/core/orders";
 import { rupees } from "@/lib/core/pricing";
 import { fileSize, orderNumber, when } from "@/lib/format";
 
-const TONE: Partial<Record<Status, string>> = { draft: "bg-gray-100 text-gray-700", cancelled: "bg-red-50 text-danger", completed: "bg-tint text-pine", ready: "bg-tint text-pine" };
+const TONE: Record<Status, string> = { draft: "bg-line", quote_requested: "bg-[#fde3df]", quote_sent: "bg-[#fde3df]", received: "bg-[#d9edfb]", design_approval: "bg-[#ffecc7]", in_progress: "bg-[#e9e0f8]", ready: "bg-[#d3f2e5]", completed: "bg-[#d3f2e5]", cancelled: "bg-line" };
 export const Badge = ({ status }: { status: Status }) =>
-  <span className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-sm font-medium ${TONE[status] ?? "bg-amber-50 text-saffron"}`}>{STATUSES[status]}</span>;
+  <span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-[0.8125rem] font-semibold leading-tight text-ink ${TONE[status]}`}>{STATUSES[status]}</span>;
+export { Badge as StatusBadge };
+export const Stats = ({ items }: { items: [string, string | number, string?][] }) => <ul className="stagger grid grid-cols-2 gap-3 lg:gap-5 xl:grid-cols-4">{items.map(([l, v, href]) => { const body = <><span className="block text-mute">{l}</span><span className="num mt-1 block break-words text-[1.625rem] lg:text-3xl">{v}</span></>;
+  return <li key={l}>{href ? <Link href={href} className="card block h-full !p-4 transition hover:!border-sky/60 lg:!p-5.5">{body}</Link> : <div className="card h-full !p-4 lg:!p-5.5">{body}</div>}</li>; })}</ul>;
 export const priceText = (o: Pick<Order, "price_paise" | "status">) => o.price_paise === null ? ({ draft: "Not complete", quote_sent: "Quote ready", cancelled: "No charge" } as Partial<Record<Status, string>>)[o.status] ?? "Quote pending" : rupees(o.price_paise);
 export const Head = ({ title, children }: { title: string; children?: React.ReactNode }) =>
-  <div className="mb-6 flex flex-wrap items-center justify-between gap-3"><h1>{title}</h1>{children}</div>;
-export const Notice = ({ children }: { children: React.ReactNode }) => <p role="status" className="mb-5 rounded-lg bg-tint p-3">{children}</p>;
-export const Empty = ({ children }: { children: React.ReactNode }) => <div className="card py-10 text-center text-mute">{children}</div>;
+  <div className="head"><h1>{title}</h1>{children}</div>;
+export const Notice = ({ children }: { children: React.ReactNode }) => <p role="status" className="pop mb-5 rounded-2xl bg-tint p-4 text-pine-dark font-semibold">{children}</p>;
+export const Empty = ({ children }: { children: React.ReactNode }) => <div className="card py-12 text-center text-mute"><span aria-hidden className="mx-auto mb-4 block h-1.5 w-9 rounded-full bg-gold" />{children}</div>;
 
-export function OrderList({ rows, base, admin }: { rows: OrderListItem[]; base: string; admin?: boolean }) {
-  return <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-white">{rows.map((o) => <li key={o.id}>
-    <Link href={`${base}/${o.id}`} className="grid gap-x-4 gap-y-1 p-4 hover:bg-paper sm:grid-cols-[1fr_auto_7rem] sm:items-center">
-      <span className="min-w-0"><span className="block truncate font-medium">{o.service_name}</span>
-        <span className="block text-sm text-mute">{orderNumber(o.number)} · {when(o.submitted_at ?? o.updated_at)}{admin && <> · {o.customer}, {o.customer_mobile}</>}</span></span>
-      <span><Badge status={o.status} /></span><span className="font-medium tabular-nums sm:text-right">{priceText(o)}</span>
-    </Link></li>)}</ul>;
+/** A table on wide screens and a stacked list on phones. */
+export function OrderTable({ rows, base, admin, brief }: { rows: OrderListItem[]; base: string; admin?: boolean; brief?: boolean }) {
+  return <><table className="grid-table max-md:hidden"><thead><tr><th>Order</th>{admin && <th>Customer</th>}<th>Item</th><th>Amount</th><th>Status</th>{!brief && <th><span className="sr-only">Open</span></th>}</tr></thead><tbody>{rows.map((o) => <tr key={o.id}>
+      <td className="whitespace-nowrap">{brief ? <Link className="font-semibold hover:text-pine hover:underline" href={`${base}/${o.id}`}>{orderNumber(o.number)}</Link> : orderNumber(o.number)}<span className="block text-sm text-mute">{when(o.submitted_at ?? o.updated_at)}</span></td>{admin && <td>{o.customer}<span className="block text-sm text-mute">{o.customer_mobile}</span></td>}<td>{o.service_name}</td><td className="whitespace-nowrap tabular-nums">{priceText(o)}</td><td><Badge status={o.status} />{o.status !== "cancelled" && o.status !== "draft" && <span className="mt-2 block"><Ticks status={o.status} /></span>}</td>
+      {!brief && <td className="text-right"><Link className="btn-quiet" href={`${base}/${o.id}`} aria-label={`Open order ${orderNumber(o.number)}`}>Open</Link></td>}</tr>)}</tbody></table>
+    <ul className="divide-y divide-line md:hidden">{rows.map((o) => <li key={o.id}><Link href={`${base}/${o.id}`} className="block py-3.5"><span className="flex items-start justify-between gap-3"><span className="font-semibold">{o.service_name}</span><span className="whitespace-nowrap tabular-nums">{priceText(o)}</span></span>
+      <span className="mt-1.5 flex items-center justify-between gap-3"><span className="min-w-0 text-sm text-mute">{orderNumber(o.number)} · {when(o.submitted_at ?? o.updated_at)}{admin && <span className="block">{o.customer}, {o.customer_mobile}</span>}</span><Badge status={o.status} /></span></Link></li>)}</ul></>;
 }
 export function Filters({ q, status, options, placeholder }: { q?: string; status?: string; options?: Status[]; placeholder: string }) {
   return <form className="mb-5 flex flex-wrap gap-2"><input name="q" defaultValue={q} placeholder={placeholder} aria-label="Search" className="input min-w-0 flex-1 basis-56" />
@@ -37,7 +41,7 @@ export function OrderBody({ o }: { o: Order & { files: FileRow[] } }) {
   return <div className="grid gap-5 lg:grid-cols-[1.6fr_1fr]">
     {o.status === "cancelled" && <section className="card lg:col-span-2"><h2>Cancelled {o.cancelled_by === "shop" ? "by Kashmir Expertise" : "by the customer"}</h2><p className="mt-1 text-mute">{when(o.cancelled_at)}{o.cancel_reason && `. Reason: ${o.cancel_reason}`}</p></section>}
     <section className="card"><h2 className="mb-2">Order details</h2><dl className="divide-y divide-line">{o.summary.map(row)}{row({ label: "Notes", value: o.notes || "None" })}</dl></section>
-    <div className="space-y-5"><section className="card"><h2>Price</h2><p className="mt-1 text-2xl font-semibold tabular-nums">{priceText(o)}</p>
+    <div className="space-y-5"><section className="card"><h2>Price</h2><p className="num mt-1 text-[2rem]">{priceText(o)}</p>
       <p className="mt-1 text-mute">{o.payment_status === "paid" ? `Paid from wallet${o.delivery_paid_paise ? `, plus ${rupees(o.delivery_paid_paise)} delivery` : ""}.` : o.payment_status === "refunded" ? "Refunded in full to the wallet." : o.payment_status === "partly_refunded" ? `${rupees(o.refunded_paise)} refunded to the wallet.` : o.status === "cancelled" ? "Nothing was charged." : o.price_paise === null ? "Nothing is charged until a quote is accepted." : "Not paid."}</p></section>
       <section className="card"><h2 className="mb-2">Files</h2>{o.files.length ? <ul className="space-y-2">{o.files.map((f) => <li key={f.id}>{f.doc_key && <span className="text-mute">Document: </span>}<a className="link break-all" href={`/api/files/${f.id}`}>{f.name}</a> <span className="text-sm text-mute">{fileSize(f.size)}</span></li>)}</ul> : <p className="text-mute">No files attached.</p>}</section></div>
   </div>;

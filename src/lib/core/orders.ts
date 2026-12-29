@@ -116,6 +116,13 @@ export async function countByStatus(db: Db, userId?: string): Promise<Partial<Re
   return Object.fromEntries(rows.map((r) => [r.status, r.n]));
 }
 
+/** Orders where work is stopped until this customer answers: a quote, or a design to approve. */
+export async function waitingForCustomer(db: Db, userId: string) {
+  await expireQuotes(db);
+  return db.query<Order>(`select * from orders o where user_id=$1 and (status='quote_sent' or (status='design_approval' and exists (select 1 from designs d where d.order_id=o.id and d.status='sent')))
+    order by submitted_at desc limit 5`, [userId]);
+}
+
 export async function listCustomers(db: Db, search = "", page = 1) {
   const q = search.trim().slice(0, 100);
   page = Math.max(1, Math.min(10000, Math.floor(page || 1)));

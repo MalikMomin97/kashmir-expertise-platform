@@ -1,0 +1,2 @@
+export const Brand = ({ className = "text-lg", text = "Kashmir Expertise" }: { className?: string; text?: string }) => <span className={`inline-flex max-w-full items-center gap-2 whitespace-nowrap sm:gap-2.5 font-display font-semibold tracking-tight ${className}`}>
+  <svg aria-hidden viewBox="0 0 32 32" className="size-8 shrink-0"><rect width="32" height="32" rx="10" fill="#0b70c0" /><path d="M11 8v16M21.5 8 12 16l9.5 8" fill="none" stroke="#fff" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" /></svg><span className="words truncate">{text}</span></span>;
