@@ -8,12 +8,12 @@ import type { User } from "./types.ts";
 
 export const PERMISSIONS = {
   orders: "See and work on orders", quotes: "Send quotes and set delivery charges", refunds: "Cancel orders and refund", services: "Change services and prices",
-  customers: "See and block customers", wallet: "See and adjust wallets", support: "Answer support tickets", bookings: "Manage visits", reports: "See reports",
+  customers: "See and block customers", wallet: "See and adjust wallets", support: "Answer support tickets", reports: "See reports",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (u: Pick<User, "role" | "permissions">, p: Permission) => u.role === "owner" || (u.role === "staff" && u.permissions.includes(p));
 const clean = (p: string[]) => [...new Set(p)].filter((x) => Object.hasOwn(PERMISSIONS, x));
-const list = (p: string[]) => p.map((x) => PERMISSIONS[x as Permission]).join(", ") || "none";
+const list = (p: string[]) => p.map((x) => PERMISSIONS[x as Permission]).filter(Boolean).join(", ") || "none";
 
 export async function addStaff(db: Db, by: string, raw: { name: string; email: string; mobile: string; permissions: string[] }): Promise<Result<{ password: string }>> {
   const password = newPassword(), perms = clean(raw.permissions);

@@ -12,7 +12,6 @@ import { confirmsEmail, sendMail } from "@/lib/mail";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
-import * as V from "@/lib/core/visits";
 import { log } from "@/lib/core/events";
 import { getSettings, saveSettings } from "@/lib/core/settings";
 import { TERMS_VERSION } from "@/lib/policies";
@@ -295,33 +294,4 @@ export async function dailyAction(): Promise<FormState> {
   const r = await runDaily();
   revalidatePath("/admin", "layout");
   return r.errors.length ? { errors: { form: r.errors.join(" ") } } : { message: `Done. Old files deleted: ${r.files}.${r.day ? ` Payments checked for ${r.day}.` : ""}` };
-}
-
-// Visits
-export async function bookAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireCustomer(), values = { service: str(f, "service"), slot: str(f, "slot") }, r = await V.book(await getDb(), u.id, values.service, values.slot);
-  changed();
-  return r.ok ? { message: `Booked. Your visit number is V-${r.number}.` } : { errors: r.errors, values };
-}
-export async function visitAction(f: FormData) {
-  const me = await currentUser(), u = me?.role === "customer" ? await requireCustomer() : await requireStaff("bookings");
-  await V.setBooking(await getDb(), { id: u.id, shop: u.role !== "customer" }, str(f, "id"), str(f, "status"));
-  changed();
-}
-export async function slotsAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireStaff("bookings"), values = Object.fromEntries(["date", "from", "to", "minutes", "capacity"].map((k) => [k, str(f, k)]));
-  const r = await V.addSlots(await getDb(), u.id, { date: values.date, from: values.from, to: values.to, minutes: Number(values.minutes), capacity: Number(values.capacity) });
-  changed();
-  return r.ok ? { message: `${r.added} times added.`, values } : { errors: r.errors, values };
-}
-export async function slotAction(f: FormData) {
-  await requireStaff("bookings");
-  await V.changeSlot(await getDb(), str(f, "id"), str(f, "open") === "1", Number(str(f, "capacity")));
-  changed();
-}
-export async function visitServiceAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireStaff("services"), values = { description: str(f, "description"), documents: str(f, "documents"), approval: str(f, "approval"), active: str(f, "active") };
-  const r = await V.saveVisitService(await getDb(), u.id, str(f, "id"), { ...values, active: values.active === "on" });
-  changed();
-  return r.ok ? { message: "Saved.", values } : { errors: r.errors, values };
 }
