@@ -3,6 +3,7 @@ import type { Db, Q } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
 import { addEvent, log, orderLink, queueEmail } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
+import { tellWorker } from "./notices.ts";
 import { MAX_ORDER_PAISE, rupees } from "./pricing.ts";
 import type { Order } from "./types.ts";
 import { scheduleFileDeletion } from "./workflow.ts";
@@ -67,6 +68,7 @@ export async function answerQuote(db: Db, userId: string, orderId: string, quote
       await addEvent(q, o.id, "quote_requested", userId, "Quote declined");
     }
     await q.query("update quotes set status=$2, decided_at=now() where id=$1", [x.id, accept ? "accepted" : "declined"]);
+    await tellWorker(q, o, `Quote ${accept ? "accepted" : "declined"}: KE-${o.number}`, `${o.service_name}, ${rupees(x.price_paise)}`);
     return { ok: true as const };
   });
 }
@@ -99,6 +101,7 @@ export async function cancelOrder(db: Db, who: { by: "customer" | "shop"; userId
     await addEvent(q, o.id, "cancelled", who.userId, refund ? `${rupees(refund)} refunded` : "");
     if (who.by === "shop") await log(q, who.userId, "Cancelled order", `KE-${o.number}`, `Refund: ${rupees(refund)}. ${reason}`);
     if (refund) await queueEmail(q, `refund:${o.id}`, o.user_id, `Refund for KE-${o.number}`, `${rupees(refund)} has been returned to your wallet because ${o.service_name} was cancelled.\n${orderLink(o.id)}`);
+    if (who.by === "customer") await tellWorker(q, o, `Cancelled: KE-${o.number}`, `${o.service_name}. The customer cancelled this order.`);
     await scheduleFileDeletion(q, o.id);
     return { ok: true as const, refunded: refund };
   });

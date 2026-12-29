@@ -1,5 +1,6 @@
 import type { Q } from "./db.ts";
 import { log } from "./events.ts";
+import { tellPerson } from "./notices.ts";
 
 /** Work that is not finished. `o` is the orders table. */
 export const OPEN = "o.status not in ('draft','completed','cancelled')";
@@ -14,10 +15,11 @@ export async function shareOut(q: Q) {
     where u.role='staff' and u.status='active' and u.permissions ? 'orders' group by u.id order by u.name, u.id`);
   if (!staff.length) return;
   // One being changed by someone else right now is left for the next time.
-  for (const o of await q.query<{ id: string; number: number }>(`select id, number from orders o where assigned_to is null and ${OPEN} order by submitted_at, number for update skip locked`)) {
+  for (const o of await q.query<{ id: string; number: number; service_name: string }>(`select id, number, service_name from orders o where assigned_to is null and ${OPEN} order by submitted_at, number for update skip locked`)) {
     const p = staff.reduce((a, b) => b.open < a.open || (b.open === a.open && b.recent < a.recent) ? b : a);
     await q.query("update orders set assigned_to=$2 where id=$1", [o.id, p.id]);
     await log(q, null, "Shared out order", `KE-${o.number}`, `To: ${p.name}`);
+    await tellPerson(q, p.id, o, `New order for you: KE-${o.number}`, o.service_name);
     p.open++; p.recent++;
   }
 }

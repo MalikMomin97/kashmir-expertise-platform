@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { json, type Db } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
-import { priceOrder } from "./pricing.ts";
+import { priceOrder, rupees } from "./pricing.ts";
 import { addEvent, log } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
+import { tellOwners } from "./notices.ts";
 import { OPEN, shareOut } from "./share.ts";
 import { expireQuotes } from "./quotes.ts";
 import { balance, post } from "./wallet.ts";
@@ -73,7 +74,11 @@ export async function saveOrder(db: Db, userId: string, raw: unknown, submit: bo
       if (s.consent_text) await q.query("update orders set consent_text=$2, consent_at=now() where id=$1", [o.id, s.consent_text]);
     }
     if (paid) await issueInvoice(q, o.id, "charge");
-    if (status !== "draft") await shareOut(q);
+    if (status !== "draft") {
+      await shareOut(q);
+      const [w] = await q.query("select w.name from orders x join users w on w.id=x.assigned_to where x.id=$1", [o.id]);
+      await tellOwners(q, o, `New order KE-${o.number}`, `${s.name}, ${quote ? "needs a quote" : rupees(priced.paise!)}. ${w ? `Given to ${w.name}.` : "Nobody has it yet."}`);
+    }
     if (submit && status === "draft") return { ok: false as const, errors: {}, shortPaise: priced.paise! - (await balance(q, userId)) };
     return { ok: true as const, id: o.id, number: o.number };
   });

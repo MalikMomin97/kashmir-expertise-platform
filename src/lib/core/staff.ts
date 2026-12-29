@@ -30,7 +30,7 @@ export async function updateStaff(db: Db, by: string, id: string, change: { perm
   if (!z.uuid().safeParse(id).success) return fail("form", "This staff member could not be found.");
   return db.tx(async (q) => {
     await lockSharing(q); // before the staff row, the same order as a new order takes them
-    const [s] = await q.query<User>("select * from users where id=$1 and role='staff' for update", [id]);
+    const [s] = await q.query<User>("select * from users where id=$1 and role='staff' for no key update", [id]);
     if (!s) return fail("form", "This staff member could not be found.");
     if (change.permissions) {
       const p = clean(change.permissions);

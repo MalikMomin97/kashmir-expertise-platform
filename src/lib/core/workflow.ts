@@ -4,6 +4,7 @@ import { fail, type Result } from "./auth.ts";
 import { attach } from "./attach.ts";
 import { addEvent, log, orderLink, queueEmail } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
+import { tellPerson, tellWorker } from "./notices.ts";
 import { rupees } from "./pricing.ts";
 import { getSettings } from "./settings.ts";
 import { STATUSES, type FileRow, type Order, type Status, type User } from "./types.ts";
@@ -50,6 +51,10 @@ export async function setPlan(db: Db, by: string, orderId: string, assignedTo: s
     if ((assignedTo || null) !== o.assigned_to) {
       const [was] = await q.query("select name from users where id=$1", [o.assigned_to]);
       await log(q, by, "Handed over order", ko(o), `From: ${was?.name ?? "nobody"}. To: ${w.name}`);
+      if (assignedTo && assignedTo !== by) {
+        const [from] = await q.query("select name from users where id=$1", [by]);
+        await tellPerson(q, assignedTo, o, `${ko(o)} was given to you`, `${o.service_name}, from ${from?.name ?? "the shop"}`);
+      }
     }
     await log(q, by, "Planned order", ko(o), `For: ${w.name}. Expected: ${expected || "not set"}`);
     return { ok: true as const };
@@ -89,6 +94,7 @@ export async function answerDesign(db: Db, userId: string, orderId: string, desi
     await q.query("update designs set status=$2, feedback=$3, decided_at=now() where id=$1", [d.id, approve ? "approved" : "changes", feedback]);
     if (approve) await q.query("update orders set status='in_progress', updated_at=now() where id=$1", [o.id]);
     await addEvent(q, o.id, approve ? "in_progress" : "design_approval", userId, approve ? `Design version ${d.version} approved` : `Changes requested to version ${d.version}`);
+    await tellWorker(q, o, approve ? `Design approved: ${ko(o)}` : `Changes wanted: ${ko(o)}`, approve ? `${o.service_name}. Work can start.` : feedback);
     return { ok: true as const };
   });
 }
@@ -162,6 +168,7 @@ export async function messageOrder(db: Db, u: User, orderId: string, text: strin
     const [m] = await q.query("insert into messages(order_id,user_id,body,internal) values ($1,$2,$3,$4) returning id", [o.id, u.id, b.data, internal && !customer]);
     if (!(await attach(q, u.id, fileIds, { messageId: m.id, kind: "message" }))) throw new Error("A message file was not ready.");
     if (["completed", "cancelled"].includes(o.status)) await scheduleFileDeletion(q, o.id);
+    if (customer) await tellWorker(q, o, `Message about ${ko(o)}`, `${u.name}: ${b.data}`);
     return { ok: true as const };
   });
 }

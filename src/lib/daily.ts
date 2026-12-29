@@ -16,5 +16,6 @@ export async function runDaily() {
   if (day) await part("Checking payments", () => checkDay(db, gateway(), day));
   await part("Sending emails", () => sendQueued(db, sendMail));
   await part("Clearing old records", () => db.query("delete from emails where status='sent' and sent_at < now() - interval '90 days'"));
+  await part("Clearing old notifications", () => db.query("delete from notices where created_at < now() - interval '90 days'"));
   return { files, day, errors };
 }
