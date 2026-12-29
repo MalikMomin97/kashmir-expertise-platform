@@ -66,3 +66,18 @@ test("alerts can only be sent to the browser makers' services", () => {
   for (const u of ["https://fcm.googleapis.com/fcm/send/x", "https://updates.push.services.mozilla.com/wpush/v2/x", "https://wns2-pn1p.notify.windows.com/w/?token=x", "https://web.push.apple.com/x"]) expect(ok(u)).toBe(true);
   for (const u of ["http://fcm.googleapis.com/x", "https://evil.example/x", "https://fcm.googleapis.com.evil.example/x", "https://fcm.googleapis.com:8443/x", "https://a@fcm.googleapis.com/x", "https://127.0.0.1/x", "https://evilnotify.windows.com.co/x", "x"]) expect(ok(u)).toBe(false);
 });
+
+test("a new ticket and a customer's reply reach the owner and support staff only", async () => {
+  const c = await as(cust), sup = await addStaff(t.db, owner, { name: "Sadia", email: "sadia@example.com", mobile: "9000000409", permissions: ["support"] }); if (!sup.ok) throw new Error("staff");
+  const s = (await t.db.query("select id from users where email='sadia@example.com'"))[0].id, before = { a: (await titles(a)).length, b: (await titles(b)).length };
+  await t.db.query("update messages set created_at = now() - interval '2 days'"); // fresh daily allowance
+  const r = await X.openTicket(t.db, c, "Wrong colour", "The banner is red", []); if (!r.ok) throw new Error(JSON.stringify(r));
+  const [k] = await t.db.query("select number from tickets where id=$1", [r.id]);
+  expect((await N.listNotices(t.db, s)).rows).toMatchObject([{ title: `New support ticket T-${k.number}`, body: "Cust: Wrong colour", link: `/admin/support/${r.id}` }]);
+  await X.replyTicket(t.db, await as(s), r.id, "We will check", false, []); // the shop's own words alert nobody
+  await X.replyTicket(t.db, c, r.id, "Thank you", false, []);
+  expect(await titles(s)).toEqual([`Reply on support ticket T-${k.number}`, `New support ticket T-${k.number}`]);
+  expect((await titles(owner)).slice(0, 2)).toEqual(await titles(s));
+  expect([(await titles(a)).length, (await titles(b)).length]).toEqual([before.a, before.b]);
+  expect(await titles(cust)).toEqual([]);
+});

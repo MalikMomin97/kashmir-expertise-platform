@@ -11,6 +11,8 @@ const about = (o: OrderRef, title: string, body: string) => ({ title, body, link
 /** Written in the same transaction as the change, so there is never a notice for something that did not happen. */
 export const tellPerson = (q: Q, userId: string, o: OrderRef, title: string, body = "") => add(q, "id=$1::uuid", userId, about(o, title, body));
 export const tellOwners = (q: Q, o: OrderRef, title: string, body = "") => add(q, "role='owner' and $1::text is null", null, about(o, title, body));
+/** The owner and everyone who answers support tickets. */
+export const tellSupport = (q: Q, ticketId: string, title: string, body: string) => add(q, "(role='owner' or permissions ? 'support') and $1::text is null", null, { title, body, link: `/admin/support/${ticketId}` });
 /** The person doing the order, or the owner when nobody is. */
 export async function tellWorker(q: Q, o: OrderRef, title: string, body = "") {
   const [w] = await q.query("select id from users where id=$1 and status='active'", [o.assigned_to ?? null]);

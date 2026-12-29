@@ -4,7 +4,7 @@ import { fail, type Result } from "./auth.ts";
 import { attach } from "./attach.ts";
 import { addEvent, log, orderLink, queueEmail } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
-import { tellPerson, tellWorker } from "./notices.ts";
+import { tellPerson, tellSupport, tellWorker } from "./notices.ts";
 import { rupees } from "./pricing.ts";
 import { getSettings } from "./settings.ts";
 import { STATUSES, type FileRow, type Order, type Status, type User } from "./types.ts";
@@ -192,9 +192,10 @@ export async function openTicket(db: Db, u: User, subject: string, text: string,
     const [c] = await q.query("select count(*)::int n from tickets where user_id=$1 and created_at>now()-interval '1 day'", [u.id]);
     if (c.n >= 20) return fail("form", "You have opened many tickets today. Please reply on one of them.");
     if (await overLimit(q, u)) return fail("form", LIMIT);
-    const [t] = await q.query("insert into tickets(user_id,subject) values ($1,$2) returning id", [u.id, s]);
+    const [t] = await q.query("insert into tickets(user_id,subject) values ($1,$2) returning id, number", [u.id, s]);
     const [m] = await q.query("insert into messages(ticket_id,user_id,body) values ($1,$2,$3) returning id", [t.id, u.id, b.data]);
     if (!(await attach(q, u.id, fileIds, { messageId: m.id, kind: "message" }))) throw new Error("A ticket file was not ready.");
+    await tellSupport(q, t.id, `New support ticket T-${t.number}`, `${u.name}: ${s}`);
     return { ok: true as const, id: t.id as string };
   });
 }
@@ -213,6 +214,7 @@ export async function replyTicket(db: Db, u: User, id: string, text: string, int
       await q.query("update tickets set status=$2, updated_at=now() where id=$1", [t.id, customer ? "open" : "answered"]);
       await q.query("update files set delete_after=null where message_id in (select id from messages where ticket_id=$1)", [t.id]);
     }
+    if (customer) await tellSupport(q, t.id, `Reply on support ticket T-${t.number}`, `${u.name}: ${b.data}`);
     return { ok: true as const };
   });
 }
