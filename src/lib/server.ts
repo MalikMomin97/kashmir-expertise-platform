@@ -23,8 +23,8 @@ export function getDb(): Promise<Db> {
 
 const COOKIE = "ke_session";
 export const sessionToken = async () => (await cookies()).get(COOKIE)?.value ?? null;
-export async function startSession(userId: string, verified = true) {
-  const t = await A.createSession(await getDb(), userId, verified);
+export async function startSession(userId: string) {
+  const t = await A.createSession(await getDb(), userId);
   (await cookies()).set(COOKIE, t, {
     httpOnly: true, sameSite: "lax", path: "/", maxAge: A.SESSION_DAYS * 86400,
     secure: (process.env.APP_URL ?? "").startsWith("https://") || !!process.env.VERCEL,
@@ -51,16 +51,12 @@ export async function requireOwner() {
   const u = await currentUser();
   if (!u) redirect("/login");
   if (u.role !== "owner") redirect(u.role === "staff" ? "/admin" : "/dashboard");
-  if (!staffReady(u)) redirect("/admin/account?setup=1");
   return u;
 }
-/** Online, owner and staff must have two-step login on before they can do anything. */
-export const staffReady = (u: User) => u.two_step || !(process.env.DATABASE_URL || process.env.REQUIRE_TWO_STEP === "on");
-export async function requireStaff(permission?: Permission, settingUp = false) {
+export async function requireStaff(permission?: Permission) {
   const u = await currentUser();
   if (!u) redirect("/login");
   if (u.role === "customer") redirect("/dashboard");
-  if (!settingUp && !staffReady(u)) redirect("/admin/account?setup=1");
   if (permission && !can(u, permission)) redirect("/admin?denied=1");
   return u;
 }

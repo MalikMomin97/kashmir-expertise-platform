@@ -6,7 +6,6 @@ import * as Qt from "../src/lib/core/quotes.ts";
 import * as F from "../src/lib/core/files.ts";
 import * as A from "../src/lib/core/auth.ts";
 import * as S from "../src/lib/core/staff.ts";
-import * as T from "../src/lib/core/totp.ts";
 import { balance, ledger } from "../src/lib/core/wallet.ts";
 import { readableFile } from "../src/lib/core/attach.ts";
 import { activity, sendQueued } from "../src/lib/core/events.ts";
@@ -147,19 +146,6 @@ test("P3-12 price changes are logged with old and new, and the log is permanent"
   await saveService(t.db, s.id, { ...s, pricing: { ...s.pricing, basePaise: 50000 } }, owner);
   expect((await activity(t.db)).rows[0]).toMatchObject({ action: "Changed service", record: "Letterheads", name: "Owner Name", detail: expect.stringMatching(/₹350.*→.*₹500/) });
   await expect(t.db.query("delete from activity_log")).rejects.toThrow("cannot be changed");
-});
-test("two-step login: official test value, one use per code, password alone is not enough", async () => {
-  expect(T.codeAt("GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ", Math.floor(1111111109 / 30))).toBe("081804"); // RFC 6238
-  const id = await t.user({ email: "two@example.com" }, "staff"), here = await A.createSession(t.db, id);
-  const secret = await T.beginTotp(t.db, id), step = Math.floor(Date.now() / 30000);
-  expect((await T.enableTotp(t.db, id, "000000", here)).ok && T.codeAt(secret, step) !== "000000").toBe(false);
-  expect((await T.enableTotp(t.db, id, T.codeAt(secret, step), here)).ok).toBe(true);
-  expect(await A.login(t.db, "two@example.com", "correct horse", "7")).toMatchObject({ ok: true, twoStep: true });
-  const half = await A.createSession(t.db, id, false);
-  expect(await A.sessionUser(t.db, half)).toBeNull();
-  expect((await T.verifyTotp(t.db, half, T.codeAt(secret, step))).ok).toBe(false); // already used to switch it on
-  expect((await T.verifyTotp(t.db, half, T.codeAt(secret, step + 1))).ok).toBe(true);
-  expect(await A.sessionUser(t.db, half)).toMatchObject({ two_step: true });
 });
 test("old files are deleted on time: identity papers first, live orders never", async () => {
   const u = await t.user(), live = card(), done = card(), f = [await file(u), await file(u), await file(u)], stray = await file(u);

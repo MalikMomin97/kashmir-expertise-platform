@@ -3,6 +3,7 @@ import { z } from "zod";
 import { json, type Db } from "./db.ts";
 import { fail, register, type Result } from "./auth.ts";
 import { log } from "./events.ts";
+import { lockSharing, OPEN, shareOut } from "./share.ts";
 import type { User } from "./types.ts";
 
 export const PERMISSIONS = {
@@ -21,12 +22,14 @@ export async function addStaff(db: Db, by: string, raw: { name: string; email: s
   await db.tx(async (q) => {
     await q.query("update users set permissions=$2::text::jsonb where id=$1", [r.userId, json(perms)]);
     await log(q, by, "Added staff", raw.name.trim(), `Can: ${list(perms)}`);
+    await shareOut(q);
   });
   return { ok: true, password };
 }
-export async function updateStaff(db: Db, by: string, id: string, change: { permissions?: string[]; blocked?: boolean; resetTwoStep?: boolean }): Promise<Result> {
+export async function updateStaff(db: Db, by: string, id: string, change: { permissions?: string[]; blocked?: boolean }): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return fail("form", "This staff member could not be found.");
   return db.tx(async (q) => {
+    await lockSharing(q); // before the staff row, the same order as a new order takes them
     const [s] = await q.query<User>("select * from users where id=$1 and role='staff' for update", [id]);
     if (!s) return fail("form", "This staff member could not be found.");
     if (change.permissions) {
@@ -38,14 +41,14 @@ export async function updateStaff(db: Db, by: string, id: string, change: { perm
       await q.query("update users set status=$2 where id=$1", [id, change.blocked ? "blocked" : "active"]);
       await log(q, by, change.blocked ? "Blocked staff" : "Unblocked staff", s.name);
     }
-    if (change.resetTwoStep) {
-      await q.query("update users set totp_secret=null, totp_pending=null where id=$1", [id]);
-      await log(q, by, "Reset two-step login", s.name);
-    }
-    if (change.blocked || change.resetTwoStep) await q.query("delete from sessions where user_id=$1", [id]);
+    if (change.blocked) await q.query("delete from sessions where user_id=$1", [id]);
+    // Someone who can no longer work on orders passes theirs on.
+    await q.query(`update orders o set assigned_to=null where assigned_to=$1 and ${OPEN} and not exists (select 1 from users where id=$1 and status='active' and permissions ? 'orders')`, [id]);
+    await shareOut(q);
     return { ok: true as const };
   });
 }
-export const listStaff = (db: Db) => db.query<User>("select id,name,email,mobile,shop_name,role,status,created_at,wallet_paise,permissions,totp_secret is not null two_step from users where role='staff' order by name");
-/** People an order can be given to. */
-export const workers = (db: Db) => db.query<{ id: string; name: string }>("select id,name from users where status='active' and (role='owner' or (role='staff' and permissions ? 'orders')) order by name");
+export const listStaff = (db: Db) => db.query<User>("select id,name,email,mobile,shop_name,role,status,created_at,wallet_paise,permissions from users where role='staff' order by name");
+/** People an order can be given to, with how many open orders each has. */
+export const workers = (db: Db) => db.query<{ id: string; name: string; role: string; open: number }>(`select u.id,u.name,u.role,(select count(*)::int from orders o where o.assigned_to=u.id and ${OPEN}) open
+  from users u where u.status='active' and (u.role='owner' or (u.role='staff' and u.permissions ? 'orders')) order by u.name`);

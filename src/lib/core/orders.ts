@@ -4,6 +4,7 @@ import { fail, type Result } from "./auth.ts";
 import { priceOrder } from "./pricing.ts";
 import { addEvent, log } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
+import { OPEN, shareOut } from "./share.ts";
 import { expireQuotes } from "./quotes.ts";
 import { balance, post } from "./wallet.ts";
 import { STATUSES, type FileRow, type Order, type Service, type Status, type User } from "./types.ts";
@@ -72,6 +73,7 @@ export async function saveOrder(db: Db, userId: string, raw: unknown, submit: bo
       if (s.consent_text) await q.query("update orders set consent_text=$2, consent_at=now() where id=$1", [o.id, s.consent_text]);
     }
     if (paid) await issueInvoice(q, o.id, "charge");
+    if (status !== "draft") await shareOut(q);
     if (submit && status === "draft") return { ok: false as const, errors: {}, shortPaise: priced.paise! - (await balance(q, userId)) };
     return { ok: true as const, id: o.id, number: o.number };
   });
@@ -94,17 +96,17 @@ export async function getOrder(db: Db, id: string, userId?: string) {
   return { ...o, files };
 }
 
-export type OrderListItem = Order & { customer: string; customer_mobile: string };
+export type OrderListItem = Order & { customer: string; customer_mobile: string; worker: string | null };
 /** `userId` limits the list to one customer; without it (admin) drafts are left out. */
-export async function listOrders(db: Db, f: { userId?: string; q?: string; status?: string; page?: number }) {
+export async function listOrders(db: Db, f: { userId?: string; q?: string; status?: string; page?: number; worker?: string }) {
   await expireQuotes(db);
   const q = (f.q ?? "").trim().slice(0, 100);
-  const status = f.status && f.status in STATUSES ? f.status : null;
+  const status = f.status && (f.status === "open" || Object.hasOwn(STATUSES, f.status)) ? f.status : null, worker = f.worker && isId(f.worker) ? f.worker : null;
   const page = Math.max(1, Math.min(10000, Math.floor(f.page || 1)));
-  const where = `($1::uuid is null and o.status<>'draft' or o.user_id=$1::uuid) and ($2::text is null or o.status=$2)
+  const where = `($1::uuid is null and o.status<>'draft' or o.user_id=$1::uuid) and ($2::text is null or o.status=$2 or ($2='open' and ${OPEN})) and ($6::uuid is null or o.assigned_to=$6::uuid)
     and ($3::text='' or o.number::text=$5 or o.service_name ilike $4 or ($1::uuid is null and (u.name ilike $4 or u.mobile like $4)))`;
-  const params = [f.userId ?? null, status, q, like(q), orderNo(q)];
-  const rows = await db.query<OrderListItem>(`select o.*, u.name customer, u.mobile customer_mobile from orders o join users u on u.id=o.user_id
+  const params = [f.userId ?? null, status, q, like(q), orderNo(q), worker];
+  const rows = await db.query<OrderListItem>(`select o.*, u.name customer, u.mobile customer_mobile, w.name worker from orders o join users u on u.id=o.user_id left join users w on w.id=o.assigned_to
     where ${where} order by coalesce(o.submitted_at,o.updated_at) desc, o.number desc limit ${PAGE} offset ${(page - 1) * PAGE}`, params);
   const [c] = await db.query(`select count(*)::int n from orders o join users u on u.id=o.user_id where ${where}`, params);
   return { rows, total: c.n as number, page, pages: Math.max(1, Math.ceil(c.n / PAGE)) };

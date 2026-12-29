@@ -72,29 +72,29 @@ export async function allow(db: Db, key: string, limit: number, minutes: number)
   return r.n <= limit;
 }
 
-export async function login(db: Db, email: string, password: string, ip: string): Promise<Result<{ userId: string; role: User["role"]; twoStep: boolean }>> {
+export async function login(db: Db, email: string, password: string, ip: string): Promise<Result<{ userId: string; role: User["role"] }>> {
   email = email.trim().toLowerCase();
   const key = `login:${sha(email)}`;
   const okIp = await allow(db, `login-ip:${sha(ip)}`, 50, 15);
   if (!(await allow(db, key, 8, 15)) || !okIp) return fail("form", "Too many attempts. Please wait 15 minutes and try again.");
-  const [u] = await db.query("select id, password_hash, status, role, totp_secret from users where email=$1", [email]);
+  const [u] = await db.query("select id, password_hash, status, role from users where email=$1", [email]);
   const good = await checkPassword(password, u?.password_hash ?? DUMMY);
   if (!u || !good) return fail("form", "The email or password is incorrect.");
   if (u.status === "blocked") return fail("form", "This account is blocked. Please contact Kashmir Expertise.");
   await db.query("delete from rate_events where key=$1", [key]);
-  return { ok: true, userId: u.id, role: u.role, twoStep: !!u.totp_secret };
+  return { ok: true, userId: u.id, role: u.role };
 }
 
 export const SESSION_DAYS = 14;
-export async function createSession(db: Db, userId: string, verified = true) {
+export async function createSession(db: Db, userId: string) {
   const t = token();
   await db.query("delete from sessions where expires_at < now()");
-  await db.query("insert into sessions(token_hash,user_id,verified,expires_at) values ($1,$2,$4, now() + case when $4 then make_interval(days => $3::int) else interval '10 minutes' end)", [sha(t), userId, SESSION_DAYS, verified]);
+  await db.query("insert into sessions(token_hash,user_id,expires_at) values ($1,$2, now() + make_interval(days => $3::int))", [sha(t), userId, SESSION_DAYS]);
   return t;
 }
 export async function sessionUser(db: Db, t: string): Promise<User | null> {
   const [u] = await db.query<User>(`select u.id,u.name,u.mobile,u.email,u.shop_name,u.role,u.status,u.created_at,u.wallet_paise,
-    u.permissions,u.totp_secret is not null two_step,u.terms_version
+    u.permissions,u.terms_version
     from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now() and s.verified and u.status='active'`, [sha(t)]);
   return u ?? null;
 }

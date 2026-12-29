@@ -26,7 +26,7 @@ export function ActionForm({ action, fields = [], submit, hidden, danger, quiet,
         if (f.type === "checkbox") return <div key={f.name}><label className="flex min-h-11 items-center gap-3"><input {...p} type="checkbox" className="size-5 shrink-0 accent-gold" defaultChecked={(state.values ? last : f.value) === "on"} /><span>{f.label}</span></label>{note}</div>;
         return <div key={f.name}>
           <label className="label" htmlFor={id}>{f.label}{f.optional && <span className="font-normal text-mute"> (optional)</span>}</label>
-          {f.options ? <select {...p} className="input" defaultValue={last ?? f.value} key={last}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+          {f.options ? <select {...p} className="input" defaultValue={last ?? f.value} key={last ?? f.value}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
             : f.rows ? <textarea {...p} rows={f.rows} className="input" defaultValue={last ?? f.value ?? ""} />
             : <input {...p} type={f.type ?? "text"} autoComplete={f.autoComplete} inputMode={f.inputMode} className="input" defaultValue={last ?? f.value ?? ""} />}
           {note}

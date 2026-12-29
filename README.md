@@ -25,8 +25,6 @@ Razorpay payments, invoices, policies, CSC visits and PAN requests. Recharge and
 4. Add the Razorpay keys, first the test ones. Create a webhook for `payment.captured` at `/api/razorpay/webhook`.
 5. Open **Admin > Settings > Launch checklist** and work through it. Start the live platform with an empty database.
 
-An owner who loses their phone: `npm run reset-two-step -- owner@email.com`.
-
 Not yet tested against a real Supabase project or Razorpay account.
 
 ## Layout

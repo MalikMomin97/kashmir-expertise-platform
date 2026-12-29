@@ -10,10 +10,8 @@ import { rupees } from "@/lib/core/pricing";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { sendMail } from "@/lib/mail";
 import { z } from "zod";
-import QRCode from "qrcode";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
-import * as T from "@/lib/core/totp";
 import * as V from "@/lib/core/visits";
 import { log } from "@/lib/core/events";
 import { getSettings, saveSettings } from "@/lib/core/settings";
@@ -30,8 +28,7 @@ export async function loginAction(_: FormState, f: FormData): Promise<FormState>
   const email = str(f, "email");
   const r = await A.login(await getDb(), email, str(f, "password").slice(0, 200), await clientIp());
   if (!r.ok) return { errors: r.errors, values: { email } };
-  await startSession(r.userId, !r.twoStep);
-  if (r.twoStep) redirect("/login/verify");
+  await startSession(r.userId);
   redirect(r.role === "customer" ? "/dashboard" : "/admin");
 }
 export async function registerAction(_: FormState, f: FormData): Promise<FormState> {
@@ -194,25 +191,6 @@ export async function acceptTermsAction() {
   await (await getDb()).query("update users set terms_version=$2, terms_accepted_at=now() where id=$1", [u.id, TERMS_VERSION]);
   redirect("/dashboard");
 }
-export async function verifyAction(_: FormState, f: FormData): Promise<FormState> {
-  const t = await sessionToken();
-  if (!t) redirect("/login");
-  const r = await T.verifyTotp(await getDb(), t, str(f, "code"));
-  if (!r.ok) return { errors: r.errors };
-  redirect("/");
-}
-export async function totpSetup() {
-  const u = await requireStaff(undefined, true);
-  const secret = await T.beginTotp(await getDb(), u.id);
-  const label = encodeURIComponent(`Kashmir Expertise:${u.email}`);
-  return { secret, qr: await QRCode.toDataURL(`otpauth://totp/${label}?secret=${secret}&issuer=Kashmir%20Expertise`, { margin: 1, width: 220 }) };
-}
-export async function enableTotpAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireStaff(undefined, true), db = await getDb();
-  const r = await T.enableTotp(db, u.id, str(f, "code"), (await sessionToken())!);
-  if (r.ok) await log(db, u.id, "Turned on two-step login", u.name);
-  return done(r, "Two-step login is on. You will need a code each time you sign in.");
-}
 
 // Work on orders
 export async function advanceAction(_: FormState, f: FormData): Promise<FormState> {
@@ -289,7 +267,7 @@ export async function staffAccessAction(_: FormState, f: FormData): Promise<Form
 }
 export async function staffChangeAction(f: FormData) {
   const u = await requireOwner(), what = str(f, "what");
-  await S.updateStaff(await getDb(), u.id, str(f, "id"), what === "two-step" ? { resetTwoStep: true } : { blocked: what === "block" });
+  await S.updateStaff(await getDb(), u.id, str(f, "id"), { blocked: what === "block" });
   changed();
 }
 export async function settingsAction(_: FormState, f: FormData): Promise<FormState> {

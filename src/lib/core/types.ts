@@ -38,5 +38,5 @@ export type Order = {
 export type User = {
   id: string; name: string; mobile: string; email: string; shop_name: string | null;
   role: "customer" | "staff" | "owner"; status: "active" | "blocked"; created_at: Date; wallet_paise: number;
-  permissions: string[]; two_step: boolean; terms_version: string | null;
+  permissions: string[]; terms_version: string | null;
 };

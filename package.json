@@ -9,8 +9,7 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "setup": "node --env-file-if-exists=.env.local scripts/setup.ts",
-    "reset-two-step": "node --env-file-if-exists=.env.local scripts/reset-two-step.ts"
+    "setup": "node --env-file-if-exists=.env.local scripts/setup.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.6.4",

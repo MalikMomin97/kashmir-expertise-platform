@@ -44,9 +44,13 @@ export async function setPlan(db: Db, by: string, orderId: string, assignedTo: s
   return db.tx(async (q) => {
     const o = await lockOrder(q, orderId);
     if (!o || o.status === "draft") return fail("form", GONE);
-    const [w] = assignedTo ? await q.query("select name from users where id=$1 and role in ('owner','staff') and status='active'", [assignedTo]) : [{ name: "nobody" }];
+    const [w] = assignedTo ? await q.query("select name from users where id=$1 and (id=$2::uuid or (status='active' and (role='owner' or (role='staff' and permissions ? 'orders'))))", [assignedTo, o.assigned_to]) : [{ name: "nobody" }];
     if (!w) return fail("assigned", "Choose a person.");
     await q.query("update orders set assigned_to=$2, expected_date=$3::text::date, updated_at=now() where id=$1", [o.id, assignedTo || null, expected || null]);
+    if ((assignedTo || null) !== o.assigned_to) {
+      const [was] = await q.query("select name from users where id=$1", [o.assigned_to]);
+      await log(q, by, "Handed over order", ko(o), `From: ${was?.name ?? "nobody"}. To: ${w.name}`);
+    }
     await log(q, by, "Planned order", ko(o), `For: ${w.name}. Expected: ${expected || "not set"}`);
     return { ok: true as const };
   });

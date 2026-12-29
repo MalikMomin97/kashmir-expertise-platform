@@ -1,10 +1,10 @@
-import { currentUser, getDb, staffReady } from "@/lib/server";
+import { currentUser, getDb } from "@/lib/server";
 import { readableFile } from "@/lib/core/attach";
 import { download } from "@/lib/storage";
 
 export async function GET(_: Request, ctx: { params: Promise<{ id: string }> }) {
   const u = await currentUser();
-  const f = u && (u.role === "customer" || staffReady(u)) ? await readableFile(await getDb(), u, (await ctx.params).id) : null;
+  const f = u ? await readableFile(await getDb(), u, (await ctx.params).id) : null;
   // Same answer for "missing" and "not yours", so ids cannot be probed.
   if (!f) return new Response("File not found.", { status: 404 });
   const d = await download(f.path, f.name);

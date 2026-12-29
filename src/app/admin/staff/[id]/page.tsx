@@ -12,6 +12,5 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   if (!s) notFound();
   const button = (what: string, label: string) => <form action={staffChangeAction}><input type="hidden" name="id" value={s.id} /><button className="btn-quiet" name="what" value={what}>{label}</button></form>;
   return <><Head title={s.name}>{s.status === "blocked" ? button("unblock", "Unblock") : button("block", "Block")}</Head><p className="-mt-4 mb-5 break-words text-mute">{s.email} · {s.mobile}{s.status === "blocked" && " · Blocked, cannot sign in"}</p>
-    <section className="card max-w-lg"><ActionForm action={staffAccessAction} submit="Save access" hidden={{ id: s.id }}><PermissionBoxes key={s.permissions.join()} on={s.permissions} /></ActionForm></section>
-    {s.two_step && <section className="card mt-5 max-w-lg"><h2>Lost phone?</h2><p className="mb-3 mt-1 text-mute">This turns off their two-step login and signs them out, so they can set it up again.</p>{button("two-step", "Reset two-step login")}</section>}</>;
+    <section className="card max-w-lg"><ActionForm action={staffAccessAction} submit="Save access" hidden={{ id: s.id }}><PermissionBoxes key={s.permissions.join()} on={s.permissions} /></ActionForm></section></>;
 }

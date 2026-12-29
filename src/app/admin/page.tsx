@@ -5,7 +5,7 @@ import { Empty, Notice, OrderTable, Stats, one, type SP } from "@/components/ui"
 import { countByStatus, listOrders } from "@/lib/core/orders";
 import { rupees } from "@/lib/core/pricing";
 import { monthlyRevenue, report } from "@/lib/core/reports";
-import { can } from "@/lib/core/staff";
+import { can, workers } from "@/lib/core/staff";
 import { ENTRY_TYPES, ledger, walletTotal } from "@/lib/core/wallet";
 import { listTickets } from "@/lib/core/workflow";
 import { greeting, indiaDate, orderNumber } from "@/lib/format";
@@ -18,9 +18,10 @@ export default async function Page({ searchParams }: SP) {
   const n = orders ? await countByStatus(db) : {}, recent = orders ? (await listOrders(db, {})).rows.slice(0, 4) : null;
   const day = money ? await report(db, today, today) : null, month = money ? await report(db, today.slice(0, 8) + "01", today) : null, months = money ? await monthlyRevenue(db) : null;
   const entries = wallet ? (await ledger(db, {})).rows.slice(0, 4) : null, held = wallet ? await walletTotal(db) : 0, tickets = can(u, "support") ? (await listTickets(db, null, "open")).rows.length : 0;
+  const mine = orders && u.role === "staff" ? (await workers(db)).find((w) => w.id === u.id)?.open ?? 0 : null;
   const at = (s: string) => `/admin/orders?status=${s}`;
   const open = [{ label: "Quotes", n: (n.quote_requested ?? 0) + (n.quote_sent ?? 0), color: "#e8604c", href: at("quote_requested") }, { label: "New", n: n.received ?? 0, color: "#0f86ab", href: at("received") }, { label: "Design approval", n: n.design_approval ?? 0, color: "#f0a020", href: at("design_approval") }, { label: "In progress", n: n.in_progress ?? 0, color: "#4457b0", href: at("in_progress") }, { label: "Ready", n: n.ready ?? 0, color: "#2aae70", href: at("ready") }];
-  const tiles: [string, string | number, string][] = [...(orders ? [["New orders", n.received ?? 0, at("received")]] as [string, number, string][] : []), ...(wallet ? [["Held in wallets", rupees(held), "/admin/wallet"]] as [string, string, string][] : []), ...(day ? [["Revenue today", sign(day.net), "/admin/reports"]] as [string, string, string][] : []), ...(orders ? [["Quotes to send", n.quote_requested ?? 0, at("quote_requested")]] as [string, number, string][] : [])];
+  const tiles: [string, string | number, string][] = [...(mine !== null ? [["My open orders", mine, "/admin/orders?who=me&status=open"]] as [string, number, string][] : orders ? [["New orders", n.received ?? 0, at("received")]] as [string, number, string][] : []), ...(wallet ? [["Held in wallets", rupees(held), "/admin/wallet"]] as [string, string, string][] : []), ...(day ? [["Revenue today", sign(day.net), "/admin/reports"]] as [string, string, string][] : []), ...(orders ? [["Quotes to send", n.quote_requested ?? 0, at("quote_requested")]] as [string, number, string][] : [])];
   const aside = orders || entries;
   return <div className={aside ? "beside" : undefined}><div className="min-w-0"><div className="head"><div><h1>{greeting()}, {u.name.split(" ")[0]}!</h1><p className="mt-1 text-lg text-mute">{orders ? "Here is what is happening in your shop." : "Choose a page from the menu."}</p></div>
         <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">{orders && <form action="/admin/orders" className="search min-w-0 flex-1 sm:w-64"><Search aria-hidden className="size-4.5" /><input name="q" type="search" aria-label="Search orders" placeholder="Search orders" /></form>}{tickets > 0 && <Link className="btn-quiet" href="/admin/support?status=open">Open tickets: {tickets}{tickets === 25 && "+"}</Link>}</div></div>
