@@ -2,11 +2,10 @@
 // npm run setup -- <email> <mobile> [name]    also create the owner account
 import { createClient } from "@supabase/supabase-js";
 import { mkdir, writeFile } from "node:fs/promises";
-import { randomBytes } from "node:crypto";
 import { dataDir } from "../src/lib/core/data-dir.ts";
 import { migrate, openFromEnv } from "../src/lib/core/db.ts";
 import { seedServices } from "../src/lib/core/services.ts";
-import { register } from "../src/lib/core/auth.ts";
+import { newPassword, register } from "../src/lib/core/auth.ts";
 import { MAX_BYTES } from "../src/lib/core/files.ts";
 
 const db = await openFromEnv();
@@ -27,7 +26,7 @@ try {
   }
   const [email, mobile, name = "Kashmir Expertise"] = process.argv.slice(2);
   if (email) {
-    const password = randomBytes(12).toString("base64url");
+    const password = newPassword();
     const r = await register(db, { email, mobile: mobile ?? "", name, shop_name: "", password }, "owner");
     if (!r.ok) { console.error(r.errors); process.exitCode = 1; }
     else {

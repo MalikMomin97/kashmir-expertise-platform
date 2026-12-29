@@ -1,3 +1,4 @@
+import { PASSWORD_HINT } from "@/lib/core/auth";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { AuthPage } from "@/components/auth-page";
@@ -13,7 +14,7 @@ export default async function Page() {
       { name: "mobile", label: "Mobile number", type: "tel", autoComplete: "tel", inputMode: "tel" },
       { name: "email", label: "Email", type: "email", autoComplete: "email" },
       { name: "shop_name", label: "Shop name", autoComplete: "organization", optional: true },
-      { name: "password", label: "Password", type: "password", autoComplete: "new-password", hint: "At least 8 characters." },
+      { name: "password", label: "Password", type: "password", autoComplete: "new-password", hint: PASSWORD_HINT },
       { name: "confirm", label: "Confirm password", type: "password", autoComplete: "new-password" },
       { name: "terms", type: "checkbox", label: <>I agree to the <Link className="link" href="/terms" target="_blank">terms</Link>, <Link className="link" href="/privacy" target="_blank">privacy</Link> and <Link className="link" href="/refunds" target="_blank">refund</Link> policies.</> }]} />
   </AuthPage>;

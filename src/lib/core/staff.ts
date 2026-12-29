@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { json, type Db } from "./db.ts";
-import { fail, register, type Result } from "./auth.ts";
+import { fail, newPassword, register, type Result } from "./auth.ts";
 import { log } from "./events.ts";
 import { lockSharing, OPEN, shareOut } from "./share.ts";
 import type { User } from "./types.ts";
@@ -16,7 +16,7 @@ const clean = (p: string[]) => [...new Set(p)].filter((x) => Object.hasOwn(PERMI
 const list = (p: string[]) => p.map((x) => PERMISSIONS[x as Permission]).join(", ") || "none";
 
 export async function addStaff(db: Db, by: string, raw: { name: string; email: string; mobile: string; permissions: string[] }): Promise<Result<{ password: string }>> {
-  const password = randomBytes(9).toString("base64url"), perms = clean(raw.permissions);
+  const password = newPassword(), perms = clean(raw.permissions);
   const r = await register(db, { ...raw, shop_name: "", password }, "staff");
   if (!r.ok) return r;
   await db.tx(async (q) => {

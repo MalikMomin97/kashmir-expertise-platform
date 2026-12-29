@@ -20,7 +20,14 @@ const DUMMY = `${Buffer.alloc(16).toString("base64")}:${Buffer.alloc(64).toStrin
 
 export const mobileSchema = z.string().transform((s) => s.replace(/[\s-]/g, "").replace(/^(\+91|0)(?=\d{10}$)/, ""))
   .pipe(z.string().regex(/^[6-9]\d{9}$/, "Enter a 10-digit Indian mobile number."));
-export const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(200, "Use fewer than 200 characters.");
+export const PASSWORD_HINT = "At least 8 characters, with a capital letter, a small letter, a number and a symbol.";
+const COMMON = ["password", "qwerty", "12345", "kashmir", "admin", "welcome", "letmein", "iloveyou"];
+/** Applies when a password is set. Passwords set before this rule keep working. */
+export const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(200, "Use fewer than 200 characters.")
+  .refine((s) => /\p{Lu}/u.test(s) && /\p{Ll}/u.test(s) && /\d/.test(s) && /[^\p{L}\d\s]/u.test(s), "Use a capital letter, a small letter, a number and a symbol.")
+  .refine((s) => !COMMON.some((w) => s.toLowerCase().includes(w)), "This password is too easy to guess. Choose another.");
+/** A first password for an account the shop creates. The ending makes sure it meets the rules above. */
+export const newPassword = () => `${randomBytes(9).toString("hex")}-Ke7`;
 export const profileSchema = z.object({
   name: z.string().trim().min(2, "Enter your full name.").max(100),
   mobile: mobileSchema,
@@ -44,13 +51,14 @@ const duplicate = (e: unknown) => {
   throw e;
 };
 
-export async function register(db: Db, raw: unknown, role: User["role"] = "customer"): Promise<Result<{ userId: string }>> {
+/** `confirmed` false means the person must open the emailed link before they can sign in. */
+export async function register(db: Db, raw: unknown, role: User["role"] = "customer", confirmed = true): Promise<Result<{ userId: string }>> {
   const p = registerSchema.safeParse(raw);
   if (!p.success) return zodErrors(p.error);
   const d = p.data;
   try {
-    const [u] = await db.query("insert into users(name,mobile,email,password_hash,shop_name,role) values ($1,$2,$3,$4,$5,$6) returning id",
-      [d.name, d.mobile, d.email, await hashPassword(d.password), d.shop_name, role]);
+    const [u] = await db.query("insert into users(name,mobile,email,password_hash,shop_name,role,email_verified_at) values ($1,$2,$3,$4,$5,$6, case when $7::boolean then now() end) returning id",
+      [d.name, d.mobile, d.email, await hashPassword(d.password), d.shop_name, role, confirmed]);
     return { ok: true, userId: u.id };
   } catch (e) { return duplicate(e); }
 }
@@ -72,20 +80,27 @@ export async function allow(db: Db, key: string, limit: number, minutes: number)
   return r.n <= limit;
 }
 
-export async function login(db: Db, email: string, password: string, ip: string): Promise<Result<{ userId: string; role: User["role"] }>> {
+export const UNCONFIRMED = "Please confirm your email first. We have sent the link again. Check your inbox and spam folder.";
+/** `confirm` is set when the password was right but the email is not confirmed yet: the caller sends the link again. */
+export async function login(db: Db, email: string, password: string, ip: string): Promise<Result<{ userId: string; role: User["role"] }> & { confirm?: string }> {
   email = email.trim().toLowerCase();
-  const key = `login:${sha(email)}`;
-  const okIp = await allow(db, `login-ip:${sha(ip)}`, 50, 15);
-  if (!(await allow(db, key, 8, 15)) || !okIp) return fail("form", "Too many attempts. Please wait 15 minutes and try again.");
-  const [u] = await db.query("select id, password_hash, status, role from users where email=$1", [email]);
+  // Five tries for one account from one address. Counting per address means a stranger's wrong guesses
+  // do not lock the real person out; the wider limits stop guessing from many addresses.
+  const key = `login:${sha(email)}:${sha(ip)}`;
+  const okIp = await allow(db, `login-ip:${sha(ip)}`, 50, 15), okAll = await allow(db, `login-all:${sha(email)}`, 100, 60);
+  if (!(await allow(db, key, 5, 15)) || !okIp || !okAll) return fail("form", "Too many attempts. Please wait 15 minutes and try again.");
+  const [u] = await db.query("select id, password_hash, status, role, email_verified_at from users where email=$1", [email]);
   const good = await checkPassword(password, u?.password_hash ?? DUMMY);
   if (!u || !good) return fail("form", "The email or password is incorrect.");
   if (u.status === "blocked") return fail("form", "This account is blocked. Please contact Kashmir Expertise.");
   await db.query("delete from rate_events where key=$1", [key]);
+  if (!u.email_verified_at) return { ...fail("form", UNCONFIRMED), confirm: u.id };
   return { ok: true, userId: u.id, role: u.role };
 }
 
 export const SESSION_DAYS = 14;
+/** Owner and staff sign in again every day. */
+export const STAFF_SESSION_HOURS = 24;
 export async function createSession(db: Db, userId: string) {
   const t = token();
   await db.query("delete from sessions where expires_at < now()");
@@ -95,7 +110,8 @@ export async function createSession(db: Db, userId: string) {
 export async function sessionUser(db: Db, t: string): Promise<User | null> {
   const [u] = await db.query<User>(`select u.id,u.name,u.mobile,u.email,u.shop_name,u.role,u.status,u.created_at,u.wallet_paise,
     u.permissions,u.terms_version
-    from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now() and s.verified and u.status='active'`, [sha(t)]);
+    from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now() and s.verified and u.status='active' and u.email_verified_at is not null
+    and (u.role='customer' or s.created_at > now() - make_interval(hours => $2::int))`, [sha(t), STAFF_SESSION_HOURS]);
   return u ?? null;
 }
 export const endSession = (db: Db, t: string) => db.query("delete from sessions where token_hash=$1", [sha(t)]);
@@ -132,9 +148,31 @@ export async function resetPassword(db: Db, t: string, next: string): Promise<Re
   return db.tx(async (q) => {
     const [r] = await q.query("update password_resets set used_at=now() where token_hash=$1 and used_at is null and expires_at > now() returning user_id", [sha(t)]);
     if (!r) return fail("form", "This link has expired or was already used. Please request a new one.");
-    await q.query("update users set password_hash=$2 where id=$1", [r.user_id, hash]);
+    // The reset link went to this email, so opening it also proves the email is theirs.
+    await q.query("update users set password_hash=$2, email_verified_at=coalesce(email_verified_at, now()) where id=$1", [r.user_id, hash]);
     await q.query("delete from sessions where user_id=$1", [r.user_id]);
     await q.query("delete from password_resets where user_id=$1", [r.user_id]);
     return { ok: true as const };
   });
 }
+
+/** A link to confirm an email, good for one hour. Null when it is already confirmed or too many were asked for. */
+export async function startEmailCheck(db: Db, userId: string) {
+  const [u] = await db.query("select name, email from users where id=$1 and email_verified_at is null and status='active'", [userId]);
+  if (!u || !(await allow(db, `confirm:${userId}`, 4, 60))) return null;
+  const t = token();
+  await db.query("insert into email_checks(token_hash,user_id,expires_at) values ($1,$2, now() + interval '1 hour')", [sha(t), userId]);
+  return { token: t, name: u.name as string, email: u.email as string };
+}
+/** Returns the person's id when the link is good. Each link works once. */
+export async function confirmEmail(db: Db, t: string): Promise<string | null> {
+  return db.tx(async (q) => {
+    const [c] = await q.query("delete from email_checks where token_hash=$1 and expires_at > now() returning user_id", [sha(t)]);
+    if (!c) return null;
+    const [u] = await q.query("update users set email_verified_at=coalesce(email_verified_at, now()) where id=$1 and status='active' returning id", [c.user_id]);
+    await q.query("delete from email_checks where user_id=$1", [c.user_id]);
+    return (u?.id as string) ?? null;
+  });
+}
+/** Accounts never confirmed are removed after a day, so nobody can hold another person's email or mobile number. */
+export const dropUnconfirmed = (db: Db) => db.query("delete from users where role='customer' and email_verified_at is null and created_at < now() - interval '1 day' returning id");

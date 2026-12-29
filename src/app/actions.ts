@@ -8,7 +8,7 @@ import * as Qt from "@/lib/core/quotes";
 import * as W from "@/lib/core/wallet";
 import { rupees } from "@/lib/core/pricing";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
-import { sendMail } from "@/lib/mail";
+import { confirmsEmail, sendMail } from "@/lib/mail";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
@@ -27,9 +27,22 @@ const MISMATCH = { errors: { confirm: "The two passwords do not match." } };
 export async function loginAction(_: FormState, f: FormData): Promise<FormState> {
   const email = str(f, "email");
   const r = await A.login(await getDb(), email, str(f, "password").slice(0, 200), await clientIp());
-  if (!r.ok) return { errors: r.errors, values: { email } };
+  if (!r.ok) { if (r.confirm) await sendConfirm(r.confirm); return { errors: r.errors, values: { email } }; }
   await startSession(r.userId);
   redirect(r.role === "customer" ? "/dashboard" : "/admin");
+}
+const site = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
+async function sendConfirm(userId: string) {
+  const c = await A.startEmailCheck(await getDb(), userId);
+  if (c) after(() => sendMail(c.email, "Confirm your email for Kashmir Expertise",
+    `Hello ${c.name},\n\nOpen this link within one hour to confirm your email and start using your account:\n${site()}/verify-email?token=${c.token}\n\nIf you did not create this account, you can ignore this email.`)
+    .catch((e) => console.error("Confirmation email failed", e)));
+}
+export async function verifyEmailAction(_: FormState, f: FormData): Promise<FormState> {
+  const id = await A.confirmEmail(await getDb(), str(f, "token").slice(0, 200));
+  if (!id) return { errors: { form: "This link has expired or was already used. Sign in with your email and password and we will send a new one." } };
+  await startSession(id);
+  redirect("/dashboard");
 }
 export async function registerAction(_: FormState, f: FormData): Promise<FormState> {
   const values = { name: str(f, "name"), mobile: str(f, "mobile"), email: str(f, "email"), shop_name: str(f, "shop_name") };
@@ -37,9 +50,10 @@ export async function registerAction(_: FormState, f: FormData): Promise<FormSta
   if (str(f, "terms") !== "on") return { errors: { terms: "Please read and accept these to continue." }, values };
   const db = await getDb();
   if (!(await A.allow(db, `register-ip:${A.sha(await clientIp())}`, 20, 60))) return { errors: { form: "Too many attempts. Please try again in an hour." }, values };
-  const r = await A.register(db, { ...values, password: str(f, "password") });
+  const confirm = confirmsEmail(), r = await A.register(db, { ...values, password: str(f, "password") }, "customer", !confirm);
   if (!r.ok) return { errors: r.errors, values };
   await db.query("update users set terms_version=$2, terms_accepted_at=now() where id=$1", [r.userId, TERMS_VERSION]);
+  if (confirm) { await sendConfirm(r.userId); redirect("/check-email"); }
   await startSession(r.userId);
   redirect("/dashboard");
 }
@@ -48,7 +62,7 @@ export async function logoutAction() { await stopSession(); redirect("/login"); 
 export async function forgotAction(_: FormState, f: FormData): Promise<FormState> {
   const r = await A.requestReset(await getDb(), str(f, "email").slice(0, 200), await clientIp());
   if (r) {
-    const link = `${(process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "")}/reset-password?token=${r.token}`;
+    const link = `${site()}/reset-password?token=${r.token}`;
     after(() => sendMail(r.email, "Reset your Kashmir Expertise password",
       `Hello ${r.name},\n\nOpen this link within one hour to choose a new password:\n${link}\n\nIf you did not ask for this, you can ignore this email.`)
       .catch((e) => console.error("Password reset email failed", e)));

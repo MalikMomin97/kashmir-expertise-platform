@@ -13,6 +13,15 @@ import { balance, parseRupees, post } from "./wallet.ts";
 const isId = (s: string) => z.uuid().safeParse(s).success;
 export const lockOrder = async (q: Q, id: string) => isId(id) ? (await q.query<Order>("select * from orders where id=$1 for update", [id]))[0] ?? null : null;
 const GONE = "This order could not be found.";
+export const DAILY_MESSAGES = 5;
+/** Customers only. Locks the customer's row so two messages sent together are counted one after the other. */
+async function overLimit(q: Q, u: User) {
+  if (u.role !== "customer") return false;
+  await q.query("select 1 from users where id=$1 for update", [u.id]);
+  const [c] = await q.query("select count(*)::int n from messages where user_id=$1 and created_at > now() - interval '1 day'", [u.id]);
+  return c.n >= DAILY_MESSAGES;
+}
+const LIMIT = `You can send ${DAILY_MESSAGES} messages a day. Please try again tomorrow, or call or WhatsApp the shop.`;
 const ko = (o: Order) => `KE-${o.number}`;
 
 /** Leaving design approval is the customer's decision, so staff have no step for it. */
@@ -165,6 +174,7 @@ export async function messageOrder(db: Db, u: User, orderId: string, text: strin
   return db.tx(async (q) => {
     const o = await lockOrder(q, orderId), customer = u.role === "customer";
     if (!o || o.status === "draft" || (customer && o.user_id !== u.id)) return fail("form", GONE);
+    if (await overLimit(q, u)) return fail("form", LIMIT);
     const [m] = await q.query("insert into messages(order_id,user_id,body,internal) values ($1,$2,$3,$4) returning id", [o.id, u.id, b.data, internal && !customer]);
     if (!(await attach(q, u.id, fileIds, { messageId: m.id, kind: "message" }))) throw new Error("A message file was not ready.");
     if (["completed", "cancelled"].includes(o.status)) await scheduleFileDeletion(q, o.id);
@@ -181,6 +191,7 @@ export async function openTicket(db: Db, u: User, subject: string, text: string,
   return db.tx(async (q) => {
     const [c] = await q.query("select count(*)::int n from tickets where user_id=$1 and created_at>now()-interval '1 day'", [u.id]);
     if (c.n >= 20) return fail("form", "You have opened many tickets today. Please reply on one of them.");
+    if (await overLimit(q, u)) return fail("form", LIMIT);
     const [t] = await q.query("insert into tickets(user_id,subject) values ($1,$2) returning id", [u.id, s]);
     const [m] = await q.query("insert into messages(ticket_id,user_id,body) values ($1,$2,$3) returning id", [t.id, u.id, b.data]);
     if (!(await attach(q, u.id, fileIds, { messageId: m.id, kind: "message" }))) throw new Error("A ticket file was not ready.");
@@ -194,6 +205,7 @@ export async function replyTicket(db: Db, u: User, id: string, text: string, int
   return db.tx(async (q) => {
     const [t] = isId(id) ? await q.query<Ticket>("select * from tickets where id=$1 and ($2::uuid is null or user_id=$2::uuid) for update", [id, customer ? u.id : null]) : [];
     if (!t) return fail("form", "This ticket could not be found.");
+    if (await overLimit(q, u)) return fail("form", LIMIT);
     const note = internal && !customer;
     const [m] = await q.query("insert into messages(ticket_id,user_id,body,internal) values ($1,$2,$3,$4) returning id", [t.id, u.id, b.data, note]);
     if (!(await attach(q, u.id, fileIds, { messageId: m.id, kind: "message" }))) throw new Error("A ticket file was not ready.");

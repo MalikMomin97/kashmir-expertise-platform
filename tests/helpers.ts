@@ -28,7 +28,7 @@ export async function setup() {
   };
   const user = async (over: object = {}, role: any = "customer", money = 20000) => {
     n++;
-    const r = await register(db, { name: "Test User", mobile: `98765432${String(n).padStart(2, "0")}`, email: `u${n}@example.com`, shop_name: "", password: "correct horse", ...over }, role);
+    const r = await register(db, { name: "Test User", mobile: `98765432${String(n).padStart(2, "0")}`, email: `u${n}@example.com`, shop_name: "", password: "Correct-horse1", ...over }, role);
     if (!r.ok) throw new Error(JSON.stringify(r.errors));
     if (role === "customer" && money) await fund(r.userId, money);
     return r.userId;

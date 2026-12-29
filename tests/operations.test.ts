@@ -161,3 +161,14 @@ test("old files are deleted on time: identity papers first, live orders never", 
   expect(removed.sort()).toEqual([f[2], stray].sort());
   expect(await readableFile(t.db, await as(u), f[2])).toBeNull();
 });
+test("a customer can send five messages a day across orders and support; the shop has no limit", async () => {
+  const id = await t.user(), [u] = await t.db.query<any>("select * from users where id=$1", [id]);
+  const [boss] = await t.db.query<any>("select * from users where role='owner' limit 1");
+  const first = await X.openTicket(t.db, u, "Question", "one", []); if (!first.ok) throw new Error("ticket");
+  for (const text of ["two", "three", "four", "five"]) expect((await X.replyTicket(t.db, u, first.id, text, false, [])).ok).toBe(true);
+  expect(await X.replyTicket(t.db, u, first.id, "six", false, [])).toMatchObject({ ok: false, errors: { form: expect.stringContaining("5 messages a day") } });
+  expect((await X.openTicket(t.db, u, "Another", "seven", [])).ok).toBe(false);
+  for (let i = 0; i < 7; i++) expect((await X.replyTicket(t.db, boss, first.id, "reply " + i, false, [])).ok).toBe(true);
+  await t.db.query("update messages set created_at = now() - interval '25 hours' where user_id=$1", [id]);
+  expect((await X.replyTicket(t.db, u, first.id, "next day", false, [])).ok).toBe(true);
+});
