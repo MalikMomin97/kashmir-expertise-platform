@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { startingPrice } from "@/lib/core/pricing";
 import { CATEGORIES, type Category, type Service } from "@/lib/core/types";
+import { CreditCard, FileText, Gift, Palette, Printer } from "lucide-react";
 import { ServiceArt } from "./service-art";
 import { Empty, Head } from "./ui";
+const ICON = { printing: Printer, design: Palette, cards: CreditCard, gifts: Gift, csc: FileText };
 export const ServiceGrid = ({ services }: { services: Service[] }) =>
-  <ul className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 xl:grid-cols-4">{services.map((s) => <li key={s.id}>
+  <ul className="stagger grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3 2xl:grid-cols-4">{services.map((s) => { const I = ICON[s.category]; return <li key={s.id}>
     <Link href={`/order/${s.id}`} className="tile"><span className="slot block"><ServiceArt name={s.name} category={s.category} /></span>
-      <span className="mx-1.5 mt-3 block font-display text-[1.0625rem] font-semibold leading-tight">{s.name}</span><span className="mx-1.5 mb-1.5 mt-0.5 block text-sm text-mute">{s.pricing.mode === "quote" ? "Custom quote" : startingPrice(s)}</span></Link></li>)}</ul>;
+      <I aria-hidden className="absolute right-4 top-4 size-5 max-sm:hidden" />
+      <span className="mx-1.5 mt-3 block text-lg font-bold leading-tight">{s.name}</span>{s.description && <span className="mx-1.5 mt-1 line-clamp-2 text-sm text-mute max-sm:hidden">{s.description}</span>}<span className="mx-1.5 mb-1.5 mt-auto block pt-2 text-sm font-semibold">{s.pricing.mode === "quote" ? "Custom quote" : startingPrice(s)}</span></Link></li>; })}</ul>;
 
 /** The catalogue: search, category filters and the grid. */
 export function Catalogue({ all, category, q }: { all: Service[]; category?: Category; q?: string }) {

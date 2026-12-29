@@ -10,7 +10,7 @@ export const metadata = { title: "Services and prices" };
 export default async function Page({ searchParams }: SP) {
   await requireStaff("services");
   const sp = await searchParams, services = await listServices(await getDb(), false);
-  return <><Head title="Services and prices"><Link className="btn btn-gold" href="/admin/services/new">Add service</Link></Head>
+  return <><Head title="Services and prices"><Link className="btn" href="/admin/services/new">Add service</Link></Head>
     {one(sp.saved) && <Notice>Service saved. Customers see the change now.</Notice>}{one(sp.deleted) && <Notice>Service deleted.</Notice>}
     <p className="mb-4 text-mute">Customers and shops pay the same price.</p>
     {services.length ? <div className="card"><table className="grid-table max-md:block max-md:[&_tbody]:block"><thead className="max-md:hidden"><tr><th>Service</th><th>Pricing</th><th>Base price</th><th>Visible</th><th><span className="sr-only">Actions</span></th></tr></thead>

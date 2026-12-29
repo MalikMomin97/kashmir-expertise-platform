@@ -5,16 +5,17 @@ import type { OrderListItem } from "@/lib/core/orders";
 import { rupees } from "@/lib/core/pricing";
 import { fileSize, orderNumber, when } from "@/lib/format";
 
-const TONE: Record<Status, string> = { draft: "bg-line", quote_requested: "bg-[#fde3df]", quote_sent: "bg-[#fde3df]", received: "bg-[#d9edfb]", design_approval: "bg-[#ffecc7]", in_progress: "bg-[#e9e0f8]", ready: "bg-[#d3f2e5]", completed: "bg-[#d3f2e5]", cancelled: "bg-line" };
+const TONE: Record<Status, string> = { draft: "bg-fog", quote_requested: "bg-[#ffc9c3]", quote_sent: "bg-[#ffc9c3]", received: "bg-butter", design_approval: "bg-[#ffdca8]", in_progress: "bg-aqua", ready: "bg-[#cfe6d8]", completed: "bg-[#cfe6d8]", cancelled: "bg-fog" };
+const BLOCK = ["bg-gold", "bg-sage", "bg-navy text-white", "bg-coral"];
 export const Badge = ({ status }: { status: Status }) =>
   <span className={`inline-block whitespace-nowrap rounded-full px-3 py-1 text-[0.8125rem] font-semibold leading-tight text-ink ${TONE[status]}`}>{STATUSES[status]}</span>;
 export { Badge as StatusBadge };
-export const Stats = ({ items }: { items: [string, string | number, string?][] }) => <ul className="stagger grid grid-cols-2 gap-3 lg:gap-5 xl:grid-cols-4">{items.map(([l, v, href]) => { const body = <><span className="block text-mute">{l}</span><span className="num mt-1 block break-words text-[1.625rem] lg:text-3xl">{v}</span></>;
-  return <li key={l}>{href ? <Link href={href} className="card block h-full !p-4 transition hover:!border-sky/60 lg:!p-5.5">{body}</Link> : <div className="card h-full !p-4 lg:!p-5.5">{body}</div>}</li>; })}</ul>;
+export const Stats = ({ items }: { items: [string, string | number, string?][] }) => <ul className="stagger grid grid-cols-2 gap-3 lg:gap-5 xl:grid-cols-4">{items.map(([l, v, href], i) => { const tone = BLOCK[i % 4], body = <><span className="block font-medium">{l}</span><span className="num mt-1 block break-words text-[1.625rem] lg:text-3xl">{v}</span></>;
+  return <li key={l}>{href ? <Link href={href} className={`block h-full rounded-xl p-4 transition duration-300 hover:-translate-y-1 hover:shadow-lg lg:p-5.5 ${tone}`}>{body}</Link> : <div className={`h-full rounded-xl p-4 lg:p-5.5 ${tone}`}>{body}</div>}</li>; })}</ul>;
 export const priceText = (o: Pick<Order, "price_paise" | "status">) => o.price_paise === null ? ({ draft: "Not complete", quote_sent: "Quote ready", cancelled: "No charge" } as Partial<Record<Status, string>>)[o.status] ?? "Quote pending" : rupees(o.price_paise);
 export const Head = ({ title, children }: { title: string; children?: React.ReactNode }) =>
   <div className="head"><h1>{title}</h1>{children}</div>;
-export const Notice = ({ children }: { children: React.ReactNode }) => <p role="status" className="pop mb-5 rounded-2xl bg-tint p-4 text-pine-dark font-semibold">{children}</p>;
+export const Notice = ({ children }: { children: React.ReactNode }) => <p role="status" className="pop mb-5 rounded-lg bg-butter p-4 font-semibold">{children}</p>;
 export const Empty = ({ children }: { children: React.ReactNode }) => <div className="card py-12 text-center text-mute"><span aria-hidden className="mx-auto mb-4 block h-1.5 w-9 rounded-full bg-gold" />{children}</div>;
 
 /** A table on wide screens and a stacked list on phones. */

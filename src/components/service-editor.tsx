@@ -35,7 +35,7 @@ export function ServiceEditor({ service: s }: { service: Service | null }) {
       {text("name", "Service name")}
       <div><label className="label" htmlFor="category">Category</label><select id="category" className="input" value={v.category} onChange={(e) => set({ category: e.target.value as Category })}>{Object.entries(CATEGORIES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></div>
       <div className="sm:col-span-2">{text("description", "Short description")}</div>
-      <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-pine" checked={v.active} onChange={(e) => set({ active: e.target.checked })} />Customers can order this</label>
+      <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-gold" checked={v.active} onChange={(e) => set({ active: e.target.checked })} />Customers can order this</label>
       {text("sort", "Position in list (lower comes first)", "sort", "numeric")}
     </section>
     <section className="card grid gap-4 sm:grid-cols-2"><h2 className="sm:col-span-2">Price</h2>
@@ -48,7 +48,7 @@ export function ServiceEditor({ service: s }: { service: Service | null }) {
       <div className="space-y-4">{fields.map((f, i) => <fieldset key={f.key} className="rounded-lg border border-line p-4"><legend className="px-1 font-medium">{f.label || "New option"}</legend>
         <div className="flex flex-wrap items-end gap-3"><div className="min-w-0 flex-1 basis-48"><label className="label" htmlFor={`l${i}`}>Name</label><input id={`l${i}`} className="input" value={f.label} onChange={(e) => edit(i, { label: e.target.value })} /></div>
           <div><label className="label" htmlFor={`t${i}`}>Type</label><select id={`t${i}`} className="input" value={f.type} onChange={(e) => edit(i, { type: e.target.value as Field["type"], options: f.options.length ? f.options : [{ label: "", add: "0" }] })}><option value="select">Choose from list</option><option value="text">Customer types</option></select></div>
-          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-pine" checked={f.required} onChange={(e) => edit(i, { required: e.target.checked })} />Required</label>
+          <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-gold" checked={f.required} onChange={(e) => edit(i, { required: e.target.checked })} />Required</label>
           <button type="button" className="min-h-11 px-2 text-danger underline" onClick={() => setFields(fields.filter((_, j) => j !== i))}>Remove option</button></div>
         {f.type === "select" && <div className="mt-4 space-y-2">{f.options.map((o, k) => { const eo = (x: Partial<Opt>) => edit(i, { options: f.options.map((y, m) => (m === k ? { ...y, ...x } : y)) });
           return <div key={k} className="flex flex-wrap items-center gap-2"><input className="input min-w-0 flex-1 basis-40" aria-label={`Choice ${k + 1}`} placeholder="Choice" value={o.label} onChange={(e) => eo({ label: e.target.value })} />
@@ -60,7 +60,7 @@ export function ServiceEditor({ service: s }: { service: Service | null }) {
     </section>
     {(v.category === "csc" || docs.length > 0) && <section className="card"><h2>Documents and approval</h2><p className="mb-4 text-mute">Documents are private and are deleted automatically after the order is finished.</p>
       <div className="space-y-2">{docs.map((d, i) => <div key={d.key} className="flex flex-wrap items-center gap-3"><input className="input min-w-0 flex-1 basis-48" aria-label={`Document ${i + 1}`} value={d.label} onChange={(e) => setDocs(docs.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))} />
-        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-pine" checked={d.required} onChange={(e) => setDocs(docs.map((x, j) => (j === i ? { ...x, required: e.target.checked } : x)))} />Required</label>
+        <label className="flex min-h-11 items-center gap-2"><input type="checkbox" className="size-5 accent-gold" checked={d.required} onChange={(e) => setDocs(docs.map((x, j) => (j === i ? { ...x, required: e.target.checked } : x)))} />Required</label>
         <button type="button" className="min-h-11 px-2 text-danger underline" onClick={() => setDocs(docs.filter((_, j) => j !== i))}>Remove</button></div>)}</div>
       <button type="button" className="btn-quiet my-4" onClick={() => setDocs([...docs, { key: `d${Date.now().toString(36)}`, label: "", required: true }])}>Add document</button>
       <div className="space-y-4"><div><label className="label" htmlFor="consent_text">Consent the customer must tick</label><textarea id="consent_text" rows={3} className="input" value={v.consent_text} onChange={(e) => set({ consent_text: e.target.value })} />{errors.consent_text && <p className="err">{errors.consent_text}</p>}</div>

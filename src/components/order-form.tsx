@@ -56,7 +56,7 @@ export function OrderForm({ service, draft, newId, balance }: {
     {errors[key] && <p className="err" id={`e-${key}`}>{errors[key]}</p>}</div>;
 
   return <form onSubmit={(e) => { e.preventDefault(); save(true); }} noValidate className="grid items-start gap-5 pb-20 lg:grid-cols-[1.5fr_1fr] lg:pb-0 xl:grid-cols-[1fr_1.35fr_1fr]">
-    <div className="slot hidden xl:block">{sized ? <div className="grid aspect-[4/3] place-items-center p-6" aria-hidden><div className="grid place-items-center overflow-hidden rounded-sm bg-white text-center font-semibold shadow-xl transition-all duration-300" style={{ width: `${Math.min(220, 140 * (w / h))}px`, height: `${Math.min(140, 220 * (h / w))}px` }}>{Math.min(220, 140 * (w / h)) > 80 && Math.min(140, 220 * (h / w)) > 26 && `${w} × ${h} ft`}</div></div> : <ServiceArt name={service.name} category={service.category} />}</div>
+    <div className="slot hidden self-start xl:block">{sized ? <div className="grid aspect-[4/3] place-items-center p-6" aria-hidden><div className="grid place-items-center overflow-hidden rounded-sm bg-white text-center font-semibold shadow-xl transition-all duration-300" style={{ width: `${Math.min(220, 140 * (w / h))}px`, height: `${Math.min(140, 220 * (h / w))}px` }}>{Math.min(220, 140 * (w / h)) > 80 && Math.min(140, 220 * (h / w)) > 26 && `${w} × ${h} ft`}</div></div> : <ServiceArt name={service.name} category={service.category} />}</div>
     <div className="space-y-5">
       {service.pricing.mode === "area" && <div className="grid grid-cols-2 gap-4">
         {field("width", "Width (feet)", true, (p) => <input {...p} inputMode="decimal" value={width} onChange={(e) => setWidth(e.target.value)} />)}
@@ -76,17 +76,17 @@ export function OrderForm({ service, draft, newId, balance }: {
       {service.documents.length > 0 && <fieldset className="space-y-5 border-t border-line pt-5"><legend className="sr-only">Documents</legend>{service.documents.map((d) =>
         <Uploader key={d.key} id={`f-doc-${d.key}`} label={d.label} optional={!d.required} max={1} files={docs[d.key] ? [docs[d.key]!] : []} onChange={(f) => setDocs((x) => ({ ...x, [d.key]: f[0] }))} onBusy={onBusy} error={errors[`doc-${d.key}`]} />)}</fieldset>}
       <Uploader id="f-files" label={service.documents.length ? "Other files" : "Files"} optional max={10} files={files} onChange={setFiles} onBusy={onBusy} />
-      {service.consent_text && <div className="border-t border-line pt-4"><label className="flex gap-3"><input id="f-consent" type="checkbox" className="mt-1 size-5 shrink-0 accent-pine" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-invalid={!!errors.consent} /><span>{service.consent_text}</span></label>{errors.consent && <p className="err">{errors.consent}</p>}</div>}
+      {service.consent_text && <div className="border-t border-line pt-4"><label className="flex gap-3"><input id="f-consent" type="checkbox" className="mt-1 size-5 shrink-0 accent-gold" checked={consent} onChange={(e) => setConsent(e.target.checked)} aria-invalid={!!errors.consent} /><span>{service.consent_text}</span></label>{errors.consent && <p className="err">{errors.consent}</p>}</div>}
     </div>
-    <aside className="card lg:sticky lg:top-7">
+    <aside className="on-navy rounded-xl bg-navy p-5 sm:p-6 lg:sticky lg:top-7">
       <h2>{quote ? "Price on request" : "Your order"}</h2>
       {!quote && lines.length > 1 && <dl className="mt-2 divide-y divide-line border-b border-line">{lines.map((l) => <div key={l.label} className="flex justify-between gap-3 py-2"><dt>{l.label}</dt><dd className="whitespace-nowrap font-semibold tabular-nums">{l.paise ? rupees(l.paise) : "Included"}</dd></div>)}</dl>}
       <p aria-live="polite" className={quote || priced.paise === null ? "mt-1 text-mute" : "num mt-2 text-[2.5rem]"}>
         {quote ? "Send us the details and we will reply with a price." : priced.paise === null ? "Complete the options to see the price." : <span key={priced.paise} className="pop inline-block">{rupees(priced.paise)}</span>}</p>
       {!quote && <p className="mt-1 text-sm text-mute">Paid from your wallet when you submit. Balance: {rupees(balance)}.{priced.paise !== null && priced.paise > balance && <span className="block text-danger">You need {rupees(priced.paise - balance)} more. We will keep your order as a draft while you add it.</span>}</p>}
-      {(errors.form || Object.keys(errors).length > 0) && <p role="alert" className="mt-3 rounded-xl bg-red-50 p-3 text-danger">{errors.form ?? "Please check the marked fields."}</p>}
+      {(errors.form || Object.keys(errors).length > 0) && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-danger">{errors.form ?? "Please check the marked fields."}</p>}
       <div className="mt-5 space-y-2"><button className="btn w-full max-lg:!hidden" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Pay and submit"}</button>
         <button type="button" className="btn-quiet w-full" disabled={busy || uploading > 0} onClick={() => save(false)}>Save as draft</button></div></aside>
-    <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-4 border-t border-line bg-white px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden"><span><span className="num block text-[1.75rem]">{quote ? "Quote" : priced.paise === null ? "—" : rupees(priced.paise)}</span><span className="text-sm text-mute">Wallet {rupees(balance)}</span></span><button className="btn btn-gold" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Pay from wallet"}</button></div>
+    <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-4 border-t border-line bg-white px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden"><span><span className="num block text-[1.75rem]">{quote ? "Quote" : priced.paise === null ? "—" : rupees(priced.paise)}</span><span className="text-sm text-mute">Wallet {rupees(balance)}</span></span><button className="btn" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Pay from wallet"}</button></div>
   </form>;
 }

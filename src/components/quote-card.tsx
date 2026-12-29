@@ -10,5 +10,5 @@ export function QuoteCard({ orderId, quote, balance }: { orderId: string; quote:
     <p className="mt-2 text-mute">Valid until {quote.until}. Accepting takes this amount from your wallet, which has {balance}.</p>
     {state.errors && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-danger">{state.errors.form}{short > 0 && <> <Link className="underline" href={`/wallet?add=${short}&order=${orderId}`}>Add {rupees(short)}</Link></>}</p>}
     <form action={run} className="mt-4 flex flex-wrap gap-2"><input type="hidden" name="orderId" value={orderId} /><input type="hidden" name="quoteId" value={quote.id} />
-      <button className="btn btn-gold" name="answer" value="accept" disabled={busy}>{busy ? "Please wait…" : "Accept and pay"}</button><button className="btn-quiet" name="answer" value="decline" disabled={busy}>Decline</button></form></section>;
+      <button className="btn" name="answer" value="accept" disabled={busy}>{busy ? "Please wait…" : "Accept and pay"}</button><button className="btn-quiet" name="answer" value="decline" disabled={busy}>Decline</button></form></section>;
 }

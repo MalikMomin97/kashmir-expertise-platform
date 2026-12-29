@@ -23,7 +23,7 @@ export function ActionForm({ action, fields = [], submit, hidden, danger, quiet,
         const err = state.errors?.[f.name], id = prefix + f.name, last = state.values?.[f.name];
         const p = { id, name: f.name, "aria-invalid": !!err, "aria-describedby": err ? `${id}-e` : undefined };
         const note = <>{f.hint && !err && <p className="mt-1 text-sm text-mute">{f.hint}</p>}{err && <p id={`${id}-e`} className="err">{err}</p>}</>;
-        if (f.type === "checkbox") return <div key={f.name}><label className="flex min-h-11 items-center gap-3"><input {...p} type="checkbox" className="size-5 shrink-0 accent-pine" defaultChecked={(state.values ? last : f.value) === "on"} /><span>{f.label}</span></label>{note}</div>;
+        if (f.type === "checkbox") return <div key={f.name}><label className="flex min-h-11 items-center gap-3"><input {...p} type="checkbox" className="size-5 shrink-0 accent-gold" defaultChecked={(state.values ? last : f.value) === "on"} /><span>{f.label}</span></label>{note}</div>;
         return <div key={f.name}>
           <label className="label" htmlFor={id}>{f.label}{f.optional && <span className="font-normal text-mute"> (optional)</span>}</label>
           {f.options ? <select {...p} className="input" defaultValue={last ?? f.value} key={last}>{f.options.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
