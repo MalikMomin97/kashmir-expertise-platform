@@ -3,11 +3,10 @@ import { json, type Db } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
 import { priceOrder, rupees } from "./pricing.ts";
 import { addEvent, log } from "./events.ts";
-import { issueInvoice } from "./invoices.ts";
 import { tellOwners } from "./notices.ts";
 import { OPEN, shareOut } from "./share.ts";
 import { expireQuotes } from "./quotes.ts";
-import { balance, post } from "./wallet.ts";
+import { DUE } from "./payments.ts";
 import { STATUSES, type FileRow, type Order, type Service, type Status, type User } from "./types.ts";
 
 export const MAX_FILES = 10;
@@ -20,8 +19,7 @@ export const orderSchema = z.object({
   docs: z.record(z.string().max(60), z.uuid()).default({}), consent: z.boolean().default(false),
 });
 
-export type SaveResult = Result<{ id: string; number: number }> | { ok: false; errors: Record<string, string>; shortPaise: number };
-export async function saveOrder(db: Db, userId: string, raw: unknown, submit: boolean): Promise<SaveResult> {
+export async function saveOrder(db: Db, userId: string, raw: unknown, submit: boolean): Promise<Result<{ id: string; number: number }>> {
   const p = orderSchema.safeParse(raw);
   if (!p.success) return fail("form", p.error.issues[0].message);
   const d = p.data;
@@ -63,29 +61,50 @@ export async function saveOrder(db: Db, userId: string, raw: unknown, submit: bo
     await q.query(`update files set order_id=$1, doc_key=null where id in ${inList}`, [o.id, ids]);
     for (const [key, id] of docs) await q.query("update files set doc_key=$2 where id=$1", [id, key]);
     const quote = s.pricing.mode === "quote";
-    // The charge and the order commit together. Too little money leaves a draft and charges nothing.
-    const paid = submit && !quote && (await post(q, userId, "charge", -priced.paise!, { orderId: o.id })) !== null;
-    const status: Status = !submit ? "draft" : quote ? "quote_requested" : paid ? "received" : "draft";
-    await q.query(`update orders set service_name=$2, input=$3::text::jsonb, summary=$4::text::jsonb, notes=$5, price_paise=$6::int, status=$7, payment_status=$8,
+    const status: Status = !submit ? "draft" : quote ? "quote_requested" : "received";
+    await q.query(`update orders set service_name=$2, input=$3::text::jsonb, summary=$4::text::jsonb, notes=$5, price_paise=$6::int, status=$7,
       submitted_at=case when $7='draft' then null else now() end, updated_at=now() where id=$1`,
-      [o.id, s.name, json(input), json(priced.summary), d.notes, priced.paise, status, paid ? "paid" : "unpaid"]);
+      [o.id, s.name, json(input), json(priced.summary), d.notes, priced.paise, status]);
     if (status !== "draft") {
       await addEvent(q, o.id, status, userId);
       if (s.consent_text) await q.query("update orders set consent_text=$2, consent_at=now() where id=$1", [o.id, s.consent_text]);
     }
-    if (paid) await issueInvoice(q, o.id, "charge");
     if (status !== "draft") {
       await shareOut(q);
       const [w] = await q.query("select w.name from orders x join users w on w.id=x.assigned_to where x.id=$1", [o.id]);
-      await tellOwners(q, o, `New order KE-${o.number}`, `${s.name}, ${quote ? "needs a quote" : rupees(priced.paise!)}. ${w ? `Given to ${w.name}.` : "Nobody has it yet."}`);
+      await tellOwners(q, o, `New order KE-${o.number}`, `${s.name}, ${quote ? "needs a quote" : `${rupees(priced.paise!)}, not paid yet`}. ${w ? `Given to ${w.name}.` : "Nobody has it yet."}`);
     }
-    if (submit && status === "draft") return { ok: false as const, errors: {}, shortPaise: priced.paise! - (await balance(q, userId)) };
     return { ok: true as const, id: o.id, number: o.number };
   });
 }
 
 export const deleteDraft = async (db: Db, userId: string, id: string) =>
   (await db.query("delete from orders where id=$1 and user_id=$2 and status='draft' returning id", [id, userId])).length > 0;
+
+/**
+ * Cancelled orders only. Without payments the order is gone completely. With payments, the payment records and invoices
+ * must stay, so a bare row is kept for them and everything else about the order is removed.
+ */
+export async function deleteCancelled(db: Db, by: string, id: string): Promise<Result> {
+  if (!isId(id)) return fail("form", "This order could not be found.");
+  return db.tx(async (q) => {
+    const [o] = await q.query<Order>("select * from orders where id=$1 and deleted_at is null for update", [id]);
+    if (!o) return fail("form", "This order could not be found.");
+    if (o.status !== "cancelled") return fail("form", "Only cancelled orders can be deleted.");
+    if (o.refund_due_paise) return fail("form", "Send the customer's refund first, then delete this order.");
+    const [paid] = await q.query("select 1 from wallet_entries where order_id=$1 limit 1", [id]);
+    await q.query("delete from designs where order_id=$1", [id]);
+    // Files left without an order are removed from storage by purgeFiles.
+    await q.query("update files set order_id=null, message_id=null, delete_after=now() where order_id=$1 or message_id in (select id from messages where order_id=$1)", [id]);
+    await q.query("delete from notices where link=$1", [`/admin/orders/${id}`]);
+    if (paid) {
+      for (const t of ["messages", "quotes", "order_events"]) await q.query(`delete from ${t} where order_id=$1`, [id]);
+      await q.query("update orders set deleted_at=now(), input='{}', summary='[]', notes='', delivery_address='', cancel_reason='', consent_text='', assigned_to=null where id=$1", [id]);
+    } else await q.query("delete from orders where id=$1", [id]);
+    await log(q, by, "Deleted order", `KE-${o.number}`, paid ? "Payment records and invoices kept" : "");
+    return { ok: true as const };
+  });
+}
 
 const isId = (s: string) => z.uuid().safeParse(s).success;
 const like = (s: string) => `%${s.trim().replace(/[\\%_]/g, "\\$&")}%`;
@@ -95,7 +114,7 @@ export const PAGE = 25;
 export async function getOrder(db: Db, id: string, userId?: string) {
   if (!isId(id)) return null;
   await expireQuotes(db);
-  const [o] = await db.query<Order>("select * from orders where id=$1 and ($2::uuid is null or user_id=$2::uuid)", [id, userId ?? null]);
+  const [o] = await db.query<Order>("select * from orders where id=$1 and ($2::uuid is null or (user_id=$2::uuid and deleted_at is null))", [id, userId ?? null]);
   if (!o) return null;
   const files = await db.query<FileRow>("select id,name,mime,size,doc_key from files where order_id=$1 and kind='customer' and status='ready' order by created_at", [id]);
   return { ...o, files };
@@ -106,9 +125,9 @@ export type OrderListItem = Order & { customer: string; customer_mobile: string;
 export async function listOrders(db: Db, f: { userId?: string; q?: string; status?: string; page?: number; worker?: string }) {
   await expireQuotes(db);
   const q = (f.q ?? "").trim().slice(0, 100);
-  const status = f.status && (f.status === "open" || Object.hasOwn(STATUSES, f.status)) ? f.status : null, worker = f.worker && isId(f.worker) ? f.worker : null;
+  const status = f.status && (["open", "unpaid", "refund"].includes(f.status) || Object.hasOwn(STATUSES, f.status)) ? f.status : null, worker = f.worker && isId(f.worker) ? f.worker : null;
   const page = Math.max(1, Math.min(10000, Math.floor(f.page || 1)));
-  const where = `($1::uuid is null and o.status<>'draft' or o.user_id=$1::uuid) and ($2::text is null or o.status=$2 or ($2='open' and ${OPEN})) and ($6::uuid is null or o.assigned_to=$6::uuid)
+  const where = `o.deleted_at is null and ($1::uuid is null and o.status<>'draft' or o.user_id=$1::uuid) and ($2::text is null or o.status=$2 or ($2='open' and ${OPEN}) or ($2='unpaid' and ${DUE}) or ($2='refund' and o.refund_due_paise>0)) and ($6::uuid is null or o.assigned_to=$6::uuid)
     and ($3::text='' or o.number::text=$5 or o.service_name ilike $4 or ($1::uuid is null and (u.name ilike $4 or u.mobile like $4)))`;
   const params = [f.userId ?? null, status, q, like(q), orderNo(q), worker];
   const rows = await db.query<OrderListItem>(`select o.*, u.name customer, u.mobile customer_mobile, w.name worker from orders o join users u on u.id=o.user_id left join users w on w.id=o.assigned_to
@@ -119,14 +138,14 @@ export async function listOrders(db: Db, f: { userId?: string; q?: string; statu
 
 export async function countByStatus(db: Db, userId?: string): Promise<Partial<Record<Status, number>>> {
   await expireQuotes(db);
-  const rows = await db.query("select status, count(*)::int n from orders where ($1::uuid is null and status<>'draft' or user_id=$1::uuid) group by status", [userId ?? null]);
+  const rows = await db.query("select status, count(*)::int n from orders where deleted_at is null and ($1::uuid is null and status<>'draft' or user_id=$1::uuid) group by status", [userId ?? null]);
   return Object.fromEntries(rows.map((r) => [r.status, r.n]));
 }
 
-/** Orders where work is stopped until this customer answers: a quote, or a design to approve. */
+/** Orders that wait for this customer: something to pay, a quote, or a design to approve. */
 export async function waitingForCustomer(db: Db, userId: string) {
   await expireQuotes(db);
-  return db.query<Order>(`select * from orders o where user_id=$1 and (status='quote_sent' or (status='design_approval' and exists (select 1 from designs d where d.order_id=o.id and d.status='sent')))
+  return db.query<Order>(`select * from orders o where user_id=$1 and (status='quote_sent' or (o.paid_claim_at is null and ${DUE}) or (status='design_approval' and exists (select 1 from designs d where d.order_id=o.id and d.status='sent')))
     order by submitted_at desc limit 5`, [userId]);
 }
 
@@ -134,15 +153,15 @@ export async function listCustomers(db: Db, search = "", page = 1) {
   const q = search.trim().slice(0, 100);
   page = Math.max(1, Math.min(10000, Math.floor(page || 1)));
   const where = "role='customer' and ($1='' or name ilike $2 or email ilike $2 or mobile like $2 or shop_name ilike $2)";
-  const rows = await db.query<User & { orders: number }>(`select id,name,mobile,email,shop_name,role,status,created_at,wallet_paise,
-    (select count(*)::int from orders o where o.user_id=users.id and o.status<>'draft') orders
+  const rows = await db.query<User & { orders: number }>(`select id,name,mobile,email,shop_name,role,status,created_at,
+    (select count(*)::int from orders o where o.user_id=users.id and o.status<>'draft' and o.deleted_at is null) orders
     from users where ${where} order by created_at desc limit ${PAGE} offset ${(page - 1) * PAGE}`, [q, like(q)]);
   const [c] = await db.query(`select count(*)::int n from users where ${where}`, [q, like(q)]);
   return { rows, total: c.n as number, page, pages: Math.max(1, Math.ceil(c.n / PAGE)) };
 }
 export async function getCustomer(db: Db, id: string) {
   if (!isId(id)) return null;
-  const [u] = await db.query<User>("select id,name,mobile,email,shop_name,role,status,created_at,wallet_paise from users where id=$1 and role='customer'", [id]);
+  const [u] = await db.query<User>("select id,name,mobile,email,shop_name,role,status,created_at from users where id=$1 and role='customer'", [id]);
   return u ?? null;
 }
 export async function setBlocked(db: Db, id: string, blocked: boolean, by: string | null = null) {

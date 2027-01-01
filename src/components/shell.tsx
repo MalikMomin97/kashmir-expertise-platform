@@ -1,20 +1,20 @@
 "use client";
-import { Activity, ChartNoAxesColumn, ChevronLeft, House, LayoutGrid, LifeBuoy, LogOut, Menu, Package, Settings, ShieldCheck, Tags, UserRound, Users, Wallet, X, type LucideIcon } from "lucide-react";
+import { Activity, ChartNoAxesColumn, ChevronLeft, House, LayoutGrid, LifeBuoy, LogOut, Menu, Package, Settings, ShieldCheck, Tags, UserRound, Users, IndianRupee, X, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { logoutAction } from "@/app/actions";
 import { Brand } from "./brand";
 
-const ICONS: Record<string, LucideIcon> = { dashboard: House, admin: House, services: LayoutGrid, orders: Package, wallet: Wallet, support: LifeBuoy, profile: UserRound, customers: Users, reports: ChartNoAxesColumn, staff: ShieldCheck, activity: Activity, settings: Settings, account: UserRound };
-const TABS = ["dashboard", "admin", "orders", "wallet", "support"];
+const ICONS: Record<string, LucideIcon> = { dashboard: House, admin: House, services: LayoutGrid, orders: Package, payments: IndianRupee, support: LifeBuoy, profile: UserRound, customers: Users, reports: ChartNoAxesColumn, staff: ShieldCheck, activity: Activity, settings: Settings, account: UserRound };
+const TABS = ["dashboard", "admin", "services", "orders", "support"];
 const key = (href: string) => href.split("/").pop()!;
 const iconFor = (href: string) => (href === "/admin/services" ? Tags : ICONS[key(href)] ?? House);
 
 type Item = { href: string; label: string; group?: string };
 
 /** One frame for customers and staff: a side menu on wide screens that folds down to icons, a top bar and bottom tabs on phones. */
-export function Shell({ nav, name, wallet, bell, small: startSmall = false, children }: { nav: Item[]; name: string; wallet?: string; bell?: React.ReactNode; small?: boolean; children: React.ReactNode }) {
+export function Shell({ nav, name, bell, small: startSmall = false, children }: { nav: Item[]; name: string; bell?: React.ReactNode; small?: boolean; children: React.ReactNode }) {
   const path = usePathname(), [open, setOpen] = useState(false), [small, setSmall] = useState(startSmall);
   useEffect(() => setOpen(false), [path]);
   // Kept in a cookie so the server draws the menu at the right width straight away.
@@ -29,7 +29,7 @@ export function Shell({ nav, name, wallet, bell, small: startSmall = false, chil
     <aside className="sticky top-0 z-30 bg-navy text-white print:hidden lg:flex lg:h-dvh lg:flex-col">
       <button type="button" onClick={fold} aria-expanded={!small} aria-controls="menu" aria-label={small ? "Expand menu" : "Collapse menu"} title={small ? "Expand menu" : "Collapse menu"} className="absolute -right-3.5 top-[4.1rem] z-10 grid size-7 place-items-center rounded-full border border-line bg-white text-ink shadow transition-colors hover:bg-gold max-lg:hidden"><ChevronLeft aria-hidden className={`size-4 transition-transform duration-200 ${small ? "rotate-180" : ""}`} /></button>
       <div className={`flex items-center justify-between gap-3 px-4 py-3 lg:h-20 lg:shrink-0 lg:gap-0 lg:py-0 ${small ? "lg:justify-center lg:px-0" : "lg:px-6"}`}><Link href={nav[0].href} aria-label="Kashmir Expertise, home" className="min-w-0"><Brand className={`text-[0.9375rem] min-[25rem]:text-lg ${small ? "lg:[&>span]:hidden" : ""}`} /></Link>
-        <div className="flex shrink-0 items-center gap-2">{bell}{wallet && <Link href="/wallet" aria-label={`Wallet ${wallet}`} className="rounded-full bg-white/15 px-3 py-1.5 font-semibold lg:hidden">{wallet}</Link>}<button className="grid size-11 place-items-center rounded-full bg-white/10 lg:hidden" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>{open ? <X aria-hidden className="size-5" /> : <Menu aria-hidden className="size-5" />}</button></div></div>
+        <div className="flex shrink-0 items-center gap-2">{bell}<button className="grid size-11 place-items-center rounded-full bg-white/10 lg:hidden" aria-label={open ? "Close menu" : "Open menu"} aria-expanded={open} aria-controls="menu" onClick={() => setOpen(!open)}>{open ? <X aria-hidden className="size-5" /> : <Menu aria-hidden className="size-5" />}</button></div></div>
       <div id="menu" className={`${open ? "flex" : "hidden"} max-h-[calc(100dvh-4.25rem)] flex-col justify-between overflow-y-auto overflow-x-hidden px-3.5 pb-4 lg:flex lg:max-h-none lg:min-h-0 lg:flex-1 lg:overflow-hidden lg:pt-3 lg:short:pb-2`}>
         <nav aria-label="Main" className="lg:min-h-0 lg:overflow-y-auto lg:[scrollbar-width:none]">{groups.map((g, i) => <div key={g ?? ""} role={g ? "group" : undefined} aria-label={g} className={i ? `mt-4 lg:short:mt-2 ${small ? "lg:mt-3 lg:border-t lg:border-white/15 lg:pt-3" : ""}` : ""}>
           {g && <p aria-hidden className={`px-3 pb-1 text-xs font-semibold text-white/60 ${small ? "lg:hidden" : ""}`}>{g}</p>}

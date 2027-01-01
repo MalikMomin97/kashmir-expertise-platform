@@ -10,6 +10,6 @@ export const metadata = { title: "Ticket" };
 export default async function Page({ params }: { params: Promise<{ id: string }> }) {
   const u = await requireCustomer(), t = await getTicket(await getDb(), (await params).id, u.id);
   if (!t) notFound();
-  return <><Head title={t.subject}><span>{T_STATUS[t.status]}</span></Head><section className="card"><Thread messages={t.messages} shop={false} /><ActionForm action={replyTicketAction} submit={t.status === "closed" ? "Reply and reopen" : "Reply"} hidden={{ ticketId: t.id }} fields={[{ name: "body", label: "Your reply", rows: 3 }]} upload={{ label: "Attach files", max: 5, optional: true }} /></section>
+  return <><Head title={t.subject}><span>{T_STATUS[t.status]}</span></Head><section className="card"><Thread messages={t.messages} shop={false} /><ActionForm action={replyTicketAction} submit={t.status === "closed" ? "Reply and reopen" : "Reply"} hidden={{ ticketId: t.id }} fields={[{ name: "body", label: "Your reply", rows: 3 }]} upload={{ label: "Attach files", max: 5, optional: true, shrink: true }} /></section>
     {t.status !== "closed" && <form action={closeTicketAction} className="mt-4"><input type="hidden" name="ticketId" value={t.id} /><button className="btn-quiet">This is solved, close it</button></form>}</>;
 }

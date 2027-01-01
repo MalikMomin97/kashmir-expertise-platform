@@ -32,11 +32,14 @@ export type Order = {
   summary: SummaryLine[]; notes: string; price_paise: number | null; payment_status: string; status: Status;
   assigned_to: string | null; expected_date: Date | string | null; consent_text: string; consent_at: Date | null;
   delivery_state: "collection" | "requested" | "priced" | "confirmed"; delivery_address: string; delivery_paise: number | null; delivery_paid_paise: number;
-  refunded_paise: number; cancelled_at: Date | null; cancelled_by: "customer" | "shop" | null; cancel_reason: string;
-  submitted_at: Date | null; created_at: Date; updated_at: Date;
+  /** When the customer said they paid, until staff check it. */
+  paid_claim_at: Date | null;
+  /** To be returned by UPI after a cancellation. */
+  refund_due_paise: number; refunded_paise: number; cancelled_at: Date | null; cancelled_by: "customer" | "shop" | null; cancel_reason: string;
+  submitted_at: Date | null; created_at: Date; updated_at: Date; deleted_at: Date | null;
 };
 export type User = {
   id: string; name: string; mobile: string; email: string; shop_name: string | null;
-  role: "customer" | "staff" | "owner"; status: "active" | "blocked"; created_at: Date; wallet_paise: number;
+  role: "customer" | "staff" | "owner"; status: "active" | "blocked"; created_at: Date;
   permissions: string[]; terms_version: string | null;
 };

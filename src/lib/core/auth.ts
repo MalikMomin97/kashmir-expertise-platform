@@ -108,7 +108,7 @@ export async function createSession(db: Db, userId: string) {
   return t;
 }
 export async function sessionUser(db: Db, t: string): Promise<User | null> {
-  const [u] = await db.query<User>(`select u.id,u.name,u.mobile,u.email,u.shop_name,u.role,u.status,u.created_at,u.wallet_paise,
+  const [u] = await db.query<User>(`select u.id,u.name,u.mobile,u.email,u.shop_name,u.role,u.status,u.created_at,
     u.permissions,u.terms_version
     from sessions s join users u on u.id=s.user_id where s.token_hash=$1 and s.expires_at > now() and s.verified and u.status='active' and u.email_verified_at is not null
     and (u.role='customer' or s.created_at > now() - make_interval(hours => $2::int))`, [sha(t), STAFF_SESSION_HOURS]);

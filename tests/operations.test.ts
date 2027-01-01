@@ -6,7 +6,7 @@ import * as Qt from "../src/lib/core/quotes.ts";
 import * as F from "../src/lib/core/files.ts";
 import * as A from "../src/lib/core/auth.ts";
 import * as S from "../src/lib/core/staff.ts";
-import { balance, ledger } from "../src/lib/core/wallet.ts";
+import { claimPaid, ledger, markPaid, markRefunded } from "../src/lib/core/payments.ts";
 import { readableFile } from "../src/lib/core/attach.ts";
 import { activity } from "../src/lib/core/events.ts";
 import { purgeFiles } from "../src/lib/core/daily.ts";
@@ -17,7 +17,7 @@ import { setup } from "./helpers.ts";
 let t: Awaited<ReturnType<typeof setup>>, owner: string;
 beforeAll(async () => { t = await setup(); owner = await t.user({ name: "Owner Name" }, "owner"); });
 const card = () => ({ id: randomUUID(), serviceId: t.svc("Plastic cards").id, notes: "", fileIds: [] as string[], input: { quantity: 10, width: null, height: null, options: { sides: "One side" } }, expectedPaise: 60000 });
-const place = async (u: string) => { const c = card(); const r = await O.saveOrder(t.db, u, c, true); if (!r.ok) throw new Error(JSON.stringify(r)); return c.id; };
+const place = async (u: string) => { const c = card(); const r = await O.saveOrder(t.db, u, c, true); if (!r.ok) throw new Error(JSON.stringify(r)); await t.pay(c.id, owner); return c.id; };
 const file = async (u: string) => { const b = await F.beginUpload(t.db, u, { name: "a.pdf", size: 6, type: "application/pdf" }); if (!b.ok) throw new Error(); await F.finishUpload(t.db, b.file, Buffer.from("%PDF-1"), 6); return b.file.id; };
 const as = async (id: string) => (await t.db.query<User>("select * from users where id=$1", [id]))[0];
 const st = async (id: string) => (await O.getOrder(t.db, id))!.status;
@@ -27,7 +27,7 @@ test("P3-01 and P3-02 only allowed status moves work, each shows on the timeline
   for (const to of ["ready", "completed", "design_approval", "cancelled", "draft", ""]) expect((await X.advance(t.db, owner, id, to)).ok).toBe(false);
   for (const to of ["in_progress", "ready", "ready", "completed"]) expect((await X.advance(t.db, owner, id, to)).ok).toBe(true);
   expect((await X.advance(t.db, owner, id, "ready")).ok).toBe(false);
-  expect((await X.orderExtras(t.db, id, false)).events.map((e) => e.status)).toEqual(["received", "in_progress", "ready", "completed"]);
+  expect((await X.orderExtras(t.db, id, false)).events.map((e) => e.status)).toEqual(["received", "received", "in_progress", "ready", "completed"]); // placed, then paid
   expect((await Qt.cancelOrder(t.db, { by: "shop", userId: owner }, { orderId: id, reason: "too late", refund: "0" })).ok).toBe(false);
 });
 test("unpaid orders cannot start", async () => {
@@ -71,21 +71,23 @@ test("P3-05 and P3-06 internal notes and files stay hidden from customers and st
   expect(await see(boss)).toEqual([true, true, true]);
 });
 test("P3-07 delivery must be priced and paid before completing; cancelling refunds it too", async () => {
-  const u = await t.user({}, "customer", 700), id = await place(u);
+  const u = await t.user(), id = await place(u);
   expect((await X.chooseDelivery(t.db, u, id, "delivery", "short")).ok).toBe(false);
   expect((await X.chooseDelivery(t.db, u, id, "delivery", "House 4, Rajbagh, Srinagar 190008")).ok).toBe(true);
   await X.advance(t.db, owner, id, "in_progress"); await X.advance(t.db, owner, id, "ready");
   expect((await X.advance(t.db, owner, id, "completed")).ok).toBe(false);
   await X.priceDelivery(t.db, owner, id, "150");
-  expect(await X.confirmDelivery(t.db, u, id, 15000)).toMatchObject({ ok: false, shortPaise: 5000 });
   await X.priceDelivery(t.db, owner, id, "80");
-  expect((await X.confirmDelivery(t.db, u, id, 15000)).ok).toBe(false); // price changed since it was shown
-  await Promise.all([X.confirmDelivery(t.db, u, id, 8000), X.confirmDelivery(t.db, u, id, 8000)]);
-  expect(await balance(t.db, u)).toBe(2000);
+  expect((await markPaid(t.db, owner, id, 15000, "")).ok).toBe(false); // price changed since it was shown
+  await claimPaid(t.db, u, id);
+  expect((await X.priceDelivery(t.db, owner, id, "90")).ok).toBe(false); // they have already paid 80
+  expect((await X.chooseDelivery(t.db, u, id, "collection", "")).ok).toBe(false);
+  await Promise.all([markPaid(t.db, owner, id, 8000, ""), markPaid(t.db, owner, id, 8000, "")]);
+  expect((await ledger(t.db, { userId: u })).rows.map((e) => e.amount_paise)).toEqual([8000, 60000]);
   expect((await X.chooseDelivery(t.db, u, id, "collection", "")).ok).toBe(false);
   expect(await Qt.cancelOrder(t.db, { by: "shop", userId: owner }, { orderId: id, reason: "Damaged", refund: "680" })).toEqual({ ok: true, refunded: 68000 });
+  expect((await markRefunded(t.db, owner, id, 68000, "")).ok).toBe(true);
   expect(await O.getOrder(t.db, id)).toMatchObject({ payment_status: "refunded" });
-  expect(await balance(t.db, u)).toBe(70000);
 });
 test("P3-09 ticket status follows the conversation and tickets are private", async () => {
   const u = await as(await t.user()), stranger = await as(await t.user()), boss = await as(owner);
@@ -123,7 +125,7 @@ test("P3-10 staff get only what they were given, and only the owner role is all-
 test("P3-11 report totals match the ledger", async () => {
   const day = new Date(Date.now() + 19800000).toISOString().slice(0, 10), r = (await report(t.db, day, day))!;
   const [l] = await t.db.query("select sum(amount_paise)::text n from wallet_entries");
-  expect(r.topups + r.credits - r.debits - r.sales + r.refunds).toBe(Number(l.n));
+  expect(r.refunds - r.sales).toBe(Number(l.n));
   expect(r.services.reduce((n, s) => n + s.paise, 0)).toBe(r.net);
   expect(r.sales).toBeGreaterThan(0);
   expect((await report(t.db, "2020-01-01", "2020-01-02"))).toMatchObject({ sales: 0, services: [], orders: { placed: 0 } });
@@ -137,7 +139,7 @@ test("P3-12 price changes are logged with old and new, and the log is permanent"
 });
 test("old files are deleted on time: identity papers first, live orders never", async () => {
   const u = await t.user(), live = card(), done = card(), f = [await file(u), await file(u), await file(u)], stray = await file(u);
-  await O.saveOrder(t.db, u, { ...live, fileIds: [f[0]] }, true); await O.saveOrder(t.db, u, { ...done, fileIds: [f[1], f[2]] }, true);
+  await O.saveOrder(t.db, u, { ...live, fileIds: [f[0]] }, true); await O.saveOrder(t.db, u, { ...done, fileIds: [f[1], f[2]] }, true); await t.pay(done.id, owner);
   await t.db.query("update files set doc_key='identity' where id=$1", [f[2]]);
   for (const s of ["in_progress", "ready", "completed"]) await X.advance(t.db, owner, done.id, s);
   const [d] = await t.db.query("select round(extract(epoch from delete_after-now())/86400)::int a, (select round(extract(epoch from delete_after-now())/86400)::int from files where id=$2) b from files where id=$1", [f[1], f[2]]);
@@ -159,4 +161,44 @@ test("a customer can send five messages a day across orders and support; the sho
   for (let i = 0; i < 7; i++) expect((await X.replyTicket(t.db, boss, first.id, "reply " + i, false, [])).ok).toBe(true);
   await t.db.query("update messages set created_at = now() - interval '25 hours' where user_id=$1", [id]);
   expect((await X.replyTicket(t.db, u, first.id, "next day", false, [])).ok).toBe(true);
+});
+test("only cancelled orders can be deleted; money records stay and everything else goes", async () => {
+  const u = await t.user(), id = await place(u), f = await file(u);
+  expect((await X.messageOrder(t.db, await as(u), id, "see file", false, [f])).ok).toBe(true);
+  await X.sendDesign(t.db, owner, id, [await file(owner)], "");
+  expect((await O.deleteCancelled(t.db, owner, id)).ok).toBe(false);
+  await Qt.cancelOrder(t.db, { by: "shop", userId: owner }, { orderId: id, reason: "Not needed" });
+  await markRefunded(t.db, owner, id, 60000, "");
+  const listed = async () => (await O.listOrders(t.db, { userId: u })).rows.map((o) => o.id);
+  expect(await listed()).toEqual([id]);
+  await Promise.all([O.deleteCancelled(t.db, owner, id), O.deleteCancelled(t.db, owner, id)]);
+  expect(await listed()).toEqual([]);
+  expect((await O.listOrders(t.db, { status: "cancelled" })).rows.map((o) => o.id)).not.toContain(id);
+  expect((await O.countByStatus(t.db, u)).cancelled).toBeUndefined();
+  expect(await O.getOrder(t.db, id, u)).toBeNull();
+  expect((await X.messageOrder(t.db, await as(u), id, "hello", false, [])).ok).toBe(false);
+  for (const x of ["messages", "designs", "order_events", "files"]) expect(await t.db.query(`select 1 from ${x} where order_id=$1`, [id])).toHaveLength(0);
+  expect(await t.db.query("select 1 from invoices where order_id=$1", [id])).toHaveLength(1);
+  expect((await ledger(t.db, { userId: u })).rows.filter((e) => e.order_id === id).map((e) => [e.type, e.amount_paise])).toEqual([["refund", -60000], ["charge", 60000]]);
+  const removed: string[] = [];
+  await purgeFiles(t.db, async (p) => { removed.push(p); });
+  expect(removed.some((p) => p.includes(f))).toBe(true);
+  expect(await t.db.query("select 1 from files where id=$1", [f])).toHaveLength(0);
+  expect((await activity(t.db)).rows.filter((r) => r.action === "Deleted order")).toHaveLength(1);
+});
+test("a cancelled order that was never paid is removed completely", async () => {
+  const u = await t.user(), c = card();
+  await O.saveOrder(t.db, u, c, false);
+  await t.db.query("update orders set status='quote_requested', submitted_at=now() where id=$1", [c.id]);
+  await Qt.cancelOrder(t.db, { by: "customer", userId: u }, { orderId: c.id, reason: "" });
+  expect((await O.deleteCancelled(t.db, owner, c.id)).ok).toBe(true);
+  expect(await t.db.query("select 1 from orders where id=$1", [c.id])).toHaveLength(0);
+});
+test("files in a draft go after 30 untouched days; the draft stays", async () => {
+  const u = await t.user(), old = { ...card(), fileIds: [await file(u)] }, fresh = { ...card(), fileIds: [await file(u)] };
+  for (const c of [old, fresh]) expect((await O.saveOrder(t.db, u, c, false)).ok).toBe(true);
+  await t.db.query("update orders set updated_at = now() - interval '31 days' where id=$1", [old.id]);
+  await purgeFiles(t.db, async () => {});
+  expect((await O.getOrder(t.db, old.id, u))!.files).toHaveLength(0);
+  expect((await O.getOrder(t.db, fresh.id, u))!.files).toHaveLength(1);
 });

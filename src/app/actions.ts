@@ -5,8 +5,8 @@ import { revalidatePath } from "next/cache";
 import * as A from "@/lib/core/auth";
 import * as O from "@/lib/core/orders";
 import * as Qt from "@/lib/core/quotes";
-import * as W from "@/lib/core/wallet";
-import { rupees } from "@/lib/core/pricing";
+import * as Pay from "@/lib/core/payments";
+import { parseRupees, rupees } from "@/lib/core/pricing";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { confirmsEmail, sendMail } from "@/lib/mail";
 import { confirmMail, resetMail } from "@/lib/core/email";
@@ -18,7 +18,8 @@ import { shareOut } from "@/lib/core/share";
 import { getSettings, saveSettings } from "@/lib/core/settings";
 import { TERMS_VERSION } from "@/lib/policies";
 import { runDaily } from "@/lib/daily";
-import { gateway, paymentMode } from "@/lib/payments";
+import { purgeFiles } from "@/lib/core/daily";
+import { remove } from "@/lib/storage";
 import { changed, requireStaff, clientIp, getDb, requireCustomer, requireOwner, sessionToken, startSession, stopSession, currentUser } from "@/lib/server";
 
 export type FormState = { errors?: Record<string, string>; message?: string; values?: Record<string, string> };
@@ -98,7 +99,6 @@ export async function passwordAction(_: FormState, f: FormData): Promise<FormSta
 export async function saveOrderAction(data: unknown, submit: boolean) {
   const u = await requireCustomer();
   const r = await O.saveOrder(await getDb(), u.id, data, submit);
-  if (!r.ok && "shortPaise" in r) redirect(`/orders/${(data as { id: string }).id}?short=1`);
   if (!r.ok) { revalidatePath("/order/[serviceId]", "page"); return { errors: r.errors }; }
   changed();
   redirect(`/orders/${r.id}?saved=${submit ? "submitted" : "draft"}`);
@@ -135,36 +135,29 @@ export async function blockAction(f: FormData) {
   changed();
 }
 
-const ownOrder = (v: string) => (/^[0-9a-f-]{36}$/i.test(v) ? v : "");
-export async function topupAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireCustomer(), values = { amount: str(f, "amount") }, mode = paymentMode(), db = await getDb();
-  if (mode === "off") return { errors: { form: "Adding money online is not available yet." }, values };
-  const r = await W.startTopup(db, u.id, values.amount, await getSettings(db), mode);
-  if (!r.ok) return { errors: r.errors, values };
-  if (mode === "razorpay") try {
-    const id = await gateway().createOrder(W.parseRupees(values.amount)!, r.id);
-    await db.query("update topups set gateway_order_id=$2 where id=$1", [r.id, id]);
-  } catch (e) {
-    console.error("Could not start payment", e);
-    await db.query("update topups set status='failed', settled_at=now() where id=$1", [r.id]);
-    return { errors: { form: "The payment service is not answering. Nothing was charged. Please try again shortly." }, values };
-  }
-  const order = ownOrder(str(f, "order"));
-  redirect(`/wallet/${mode === "test" ? "test-payment" : "pay"}/${r.id}${order ? `?order=${order}` : ""}`);
-}
-export async function settleTestAction(f: FormData) {
+// Paying by UPI scanner
+export async function claimPaidAction(id: string) {
   const u = await requireCustomer();
-  if (paymentMode() !== "test") redirect("/wallet");
-  const r = await W.settleTopup(await getDb(), str(f, "id"), u.id, str(f, "result") === "paid");
+  await Pay.claimPaid(await getDb(), u.id, String(id));
   changed();
-  const order = ownOrder(str(f, "order")), status = r.ok ? r.status : "failed";
-  redirect(order && status === "paid" ? `/orders/${order}?topup=paid` : `/wallet?topup=${status}`);
+}
+export async function markPaidAction(_: FormState, f: FormData): Promise<FormState> {
+  const u = await requireStaff("wallet"), note = str(f, "note");
+  return done(await Pay.markPaid(await getDb(), u.id, str(f, "orderId"), Number(str(f, "paise")), note), "Payment recorded. The invoice is ready.", { note });
+}
+export async function notReceivedAction(_: FormState, f: FormData): Promise<FormState> {
+  const u = await requireStaff("wallet");
+  return done(await Pay.notReceived(await getDb(), u.id, str(f, "orderId")), "The customer has been asked to check their payment.");
+}
+export async function markRefundedAction(_: FormState, f: FormData): Promise<FormState> {
+  const u = await requireStaff("wallet"), note = str(f, "note");
+  return done(await Pay.markRefunded(await getDb(), u.id, str(f, "orderId"), Number(str(f, "paise")), note), "Refund recorded.", { note });
 }
 export async function quoteAnswerAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireCustomer(), accept = str(f, "answer") === "accept";
   const id = str(f, "orderId"), r = await Qt.answerQuote(await getDb(), u.id, id, str(f, "quoteId"), accept);
   changed();
-  if (!r.ok) return { errors: r.errors, values: "shortPaise" in r ? { short: String(r.shortPaise) } : undefined };
+  if (!r.ok) return { errors: r.errors };
   redirect(`/orders/${id}?saved=${accept ? "accepted" : "declined"}`);
 }
 export async function cancelAction(_: FormState, f: FormData): Promise<FormState> {
@@ -182,23 +175,22 @@ export async function adminCancelAction(_: FormState, f: FormData): Promise<Form
   if (!r.ok) return { errors: r.errors, values };
   redirect(`/admin/orders/${id}`);
 }
+export async function deleteOrderAction(id: string): Promise<{ error?: string }> {
+  const u = await requireOwner(), db = await getDb();
+  const r = await O.deleteCancelled(db, u.id, String(id));
+  if (!r.ok) return { error: Object.values(r.errors)[0] };
+  changed();
+  after(() => purgeFiles(db, remove).catch((e) => console.error("Deleting files", e))); // the nightly task tries again
+  redirect("/admin/orders?status=cancelled");
+}
 export async function sendQuoteAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireStaff("quotes");
   const values = { price: str(f, "price"), note: str(f, "note"), validUntil: str(f, "validUntil") };
   const r = await Qt.sendQuote(await getDb(), u.id, { orderId: str(f, "orderId"), ...values });
   if (!r.ok) return { errors: r.errors, values };
   changed();
-  return { message: `Quote of ${rupees(W.parseRupees(values.price)!)} sent. The customer can see it now.`, values };
+  return { message: `Quote of ${rupees(parseRupees(values.price)!)} sent. The customer can see it now.`, values };
 }
-export async function adjustAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireStaff("wallet");
-  const values = { direction: str(f, "direction"), amount: str(f, "amount"), reason: str(f, "reason") };
-  const r = await W.adjustWallet(await getDb(), u.id, { userId: str(f, "userId"), requestId: str(f, "requestId"), ...values });
-  if (!r.ok) return { errors: r.errors, values };
-  changed();
-  return { message: "Wallet updated." };
-}
-
 const ids = (f: FormData): string[] => { try { const p = z.array(z.uuid()).max(10).safeParse(JSON.parse(str(f, "files") || "[]")); return p.success ? p.data : []; } catch { return []; } };
 const done = (r: A.Result, message: string, values?: Record<string, string>): FormState => { changed(); return r.ok ? { message } : { errors: r.errors, values }; };
 
@@ -245,11 +237,6 @@ export async function designAnswerAction(_: FormState, f: FormData): Promise<For
 export async function deliveryAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireCustomer(), values = { choice: str(f, "choice"), address: str(f, "address") };
   return done(await X.chooseDelivery(await getDb(), u.id, str(f, "orderId"), values.choice, values.address), values.choice === "collection" ? "You will collect this order." : "Saved. We will confirm the delivery charge.", values);
-}
-export async function deliveryPayAction(_: FormState, f: FormData): Promise<FormState> {
-  const u = await requireCustomer(), r = await X.confirmDelivery(await getDb(), u.id, str(f, "orderId"), Number(str(f, "paise")));
-  if (!r.ok && "shortPaise" in r) return { errors: { form: `Your wallet needs ${rupees(r.shortPaise)} more. Add money from the Wallet page, then come back here.` } };
-  return done(r, "Delivery confirmed and paid.");
 }
 
 // Support
@@ -298,5 +285,5 @@ export async function dailyAction(): Promise<FormState> {
   await requireOwner();
   const r = await runDaily();
   revalidatePath("/admin", "layout");
-  return r.errors.length ? { errors: { form: r.errors.join(" ") } } : { message: `Done. Old files deleted: ${r.files}.${r.day ? ` Payments checked for ${r.day}.` : ""}` };
+  return r.errors.length ? { errors: { form: r.errors.join(" ") } } : { message: `Done. Old files deleted: ${r.files}.` };
 }

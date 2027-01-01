@@ -9,8 +9,8 @@ import type { FileRow, OrderInput, Service } from "@/lib/core/types";
 const n = (s: string) => (s.trim() === "" || !Number.isFinite(Number(s)) ? null : Number(s));
 const s = (v: number | null | undefined) => (v == null ? "" : String(v));
 
-export function OrderForm({ service, draft, newId, balance }: {
-  service: Pick<Service, "id" | "name" | "category" | "pricing" | "fields" | "documents" | "consent_text">; newId: string; balance: number;
+export function OrderForm({ service, draft, newId }: {
+  service: Pick<Service, "id" | "name" | "category" | "pricing" | "fields" | "documents" | "consent_text">; newId: string;
   draft: { id: string; input: OrderInput; notes: string; files: FileRow[] } | null;
 }) {
   const [id] = useState(draft?.id ?? newId);
@@ -83,10 +83,10 @@ export function OrderForm({ service, draft, newId, balance }: {
       {!quote && lines.length > 1 && <dl className="mt-2 divide-y divide-line border-b border-line">{lines.map((l) => <div key={l.label} className="flex justify-between gap-3 py-2"><dt>{l.label}</dt><dd className="whitespace-nowrap font-semibold tabular-nums">{l.paise ? rupees(l.paise) : "Included"}</dd></div>)}</dl>}
       <p aria-live="polite" className={quote || priced.paise === null ? "mt-1 text-mute" : "num mt-2 text-[2.5rem]"}>
         {quote ? "Send us the details and we will reply with a price." : priced.paise === null ? "Complete the options to see the price." : <span key={priced.paise} className="pop inline-block">{rupees(priced.paise)}</span>}</p>
-      {!quote && <p className="mt-1 text-sm text-mute">Paid from your wallet when you submit. Balance: {rupees(balance)}.{priced.paise !== null && priced.paise > balance && <span className="block text-danger">You need {rupees(priced.paise - balance)} more. We will keep your order as a draft while you add it.</span>}</p>}
+      {!quote && <p className="mt-1 text-sm text-mute">Next you pay by UPI scanner. Work starts when we have checked your payment.</p>}
       {(errors.form || Object.keys(errors).length > 0) && <p role="alert" className="mt-3 rounded-lg bg-red-50 p-3 text-danger">{errors.form ?? "Please check the marked fields."}</p>}
-      <div className="mt-5 space-y-2"><button className="btn w-full max-lg:!hidden" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Pay and submit"}</button>
+      <div className="mt-5 space-y-2"><button className="btn w-full max-lg:!hidden" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Place order"}</button>
         <button type="button" className="btn-quiet w-full" disabled={busy || uploading > 0} onClick={() => save(false)}>Save as draft</button></div></aside>
-    <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-4 border-t border-line bg-white px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden"><span><span className="num block text-[1.75rem]">{quote ? "Quote" : priced.paise === null ? "—" : rupees(priced.paise)}</span><span className="text-sm text-mute">Wallet {rupees(balance)}</span></span><button className="btn" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Pay from wallet"}</button></div>
+    <div className="fixed inset-x-0 bottom-0 z-20 flex items-center justify-between gap-4 border-t border-line bg-white px-4 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] lg:hidden"><span><span className="num block text-[1.75rem]">{quote ? "Quote" : priced.paise === null ? "—" : rupees(priced.paise)}</span><span className="text-sm text-mute">{quote ? "We reply with a price" : "Pay by UPI next"}</span></span><button className="btn" disabled={busy || uploading > 0}>{busy ? "Please wait…" : quote ? "Request a quote" : "Place order"}</button></div>
   </form>;
 }

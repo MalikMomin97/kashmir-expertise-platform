@@ -11,6 +11,8 @@ const about = (o: OrderRef, title: string, body: string) => ({ title, body, link
 /** Written in the same transaction as the change, so there is never a notice for something that did not happen. */
 export const tellPerson = (q: Q, userId: string, o: OrderRef, title: string, body = "") => add(q, "id=$1::uuid", userId, about(o, title, body));
 export const tellOwners = (q: Q, o: OrderRef, title: string, body = "") => add(q, "role='owner' and $1::text is null", null, about(o, title, body));
+/** The owner and staff who check payments. */
+export const tellPayments = (q: Q, o: OrderRef, title: string, body: string) => add(q, "(role='owner' or (permissions ? 'wallet' and permissions ? 'orders')) and $1::text is null", null, about(o, title, body));
 /** The owner and everyone who answers support tickets. */
 export const tellSupport = (q: Q, ticketId: string, title: string, body: string) => add(q, "(role='owner' or permissions ? 'support') and $1::text is null", null, { title, body, link: `/admin/support/${ticketId}` });
 /** The person doing the order, or the owner when nobody is. */
@@ -19,9 +21,17 @@ export async function tellWorker(q: Q, o: OrderRef, title: string, body = "") {
   await (w ? tellPerson(q, w.id, o, title, body) : tellOwners(q, o, title, body));
 }
 
+/** The bell shows today only, in Indian time. Older ones are deleted every night. */
+const TODAY = "created_at >= date_trunc('day', now() at time zone 'Asia/Kolkata') at time zone 'Asia/Kolkata'";
+export const clearOldNotices = (db: Db) => db.query(`delete from notices where not (${TODAY})`);
+/** A short mark that changes when there is something new, so an open page need not fetch the list each time. */
+export async function noticeMark(db: Db, userId: string) {
+  const [m] = await db.query(`select coalesce(max(id),0)::text || '-' || count(*) filter (where read_at is null) mark from notices where user_id=$1 and ${TODAY}`, [userId]);
+  return m.mark as string;
+}
 export async function listNotices(db: Db, userId: string) {
-  const rows = await db.query<Notice>("select id::text id,title,body,link,read_at,created_at from notices where user_id=$1 order by notices.id desc limit 20", [userId]);
-  const [c] = await db.query("select count(*)::int n from notices where user_id=$1 and read_at is null", [userId]);
+  const rows = await db.query<Notice>(`select id::text id,title,body,link,read_at,created_at from notices where user_id=$1 and ${TODAY} order by notices.id desc limit 50`, [userId]);
+  const [c] = await db.query(`select count(*)::int n from notices where user_id=$1 and read_at is null and ${TODAY}`, [userId]);
   return { rows, unread: c.n as number };
 }
 /** One notice, or all of them up to the newest one the person has seen. */

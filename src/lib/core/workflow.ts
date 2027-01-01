@@ -3,15 +3,13 @@ import type { Db, Q } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
 import { attach } from "./attach.ts";
 import { addEvent, log } from "./events.ts";
-import { issueInvoice } from "./invoices.ts";
 import { tellPerson, tellSupport, tellWorker } from "./notices.ts";
-import { rupees } from "./pricing.ts";
+import { parseRupees, rupees } from "./pricing.ts";
 import { getSettings } from "./settings.ts";
 import { STATUSES, type FileRow, type Order, type Status, type User } from "./types.ts";
-import { balance, parseRupees, post } from "./wallet.ts";
 
 const isId = (s: string) => z.uuid().safeParse(s).success;
-export const lockOrder = async (q: Q, id: string) => isId(id) ? (await q.query<Order>("select * from orders where id=$1 for update", [id]))[0] ?? null : null;
+export const lockOrder = async (q: Q, id: string) => isId(id) ? (await q.query<Order>("select * from orders where id=$1 and deleted_at is null for update", [id]))[0] ?? null : null;
 const GONE = "This order could not be found.";
 export const DAILY_MESSAGES = 5;
 /** Customers only. Locks the customer's row so two messages sent together are counted one after the other. */
@@ -33,7 +31,7 @@ export async function advance(db: Db, by: string, orderId: string, to: string): 
     if (o.status === to) return { ok: true as const };
     if (!to || NEXT[o.status] !== to) return fail("form", `An order that is “${STATUSES[o.status]}” cannot move to that status.`);
     if (o.payment_status === "unpaid") return fail("form", "This order has not been paid, so work cannot start.");
-    if (to === "completed" && (o.delivery_state === "requested" || o.delivery_state === "priced")) return fail("form", "Confirm the delivery charge with the customer first.");
+    if (to === "completed" && (o.delivery_state === "requested" || o.delivery_state === "priced")) return fail("form", "The delivery charge has not been settled yet.");
     await q.query("update orders set status=$2, updated_at=now() where id=$1", [o.id, to]);
     await addEvent(q, o.id, to, by);
     await log(q, by, `Moved to ${STATUSES[to as Status]}`, ko(o));
@@ -124,7 +122,7 @@ export async function chooseDelivery(db: Db, userId: string, orderId: string, ch
     const o = await lockOrder(q, orderId);
     if (!o || o.user_id !== userId) return fail("form", GONE);
     if (!["quote_requested", "quote_sent", "received", "design_approval", "in_progress", "ready"].includes(o.status)) return fail("form", "Delivery can no longer be changed for this order.");
-    if (o.delivery_state === "confirmed") return fail("form", "Delivery is already confirmed. Please message us to change it.");
+    if (o.delivery_state === "confirmed" || (o.delivery_state === "priced" && o.paid_claim_at)) return fail("form", "Delivery is already paid or confirmed. Please message us to change it.");
     await q.query("update orders set delivery_state=$2, delivery_address=$3, delivery_paise=null, updated_at=now() where id=$1", [o.id, choice === "collection" ? "collection" : "requested", choice === "collection" ? "" : address]);
     return { ok: true as const };
   });
@@ -136,24 +134,13 @@ export async function priceDelivery(db: Db, by: string, orderId: string, amount:
     const o = await lockOrder(q, orderId);
     if (!o || (o.delivery_state !== "requested" && o.delivery_state !== "priced")) return fail("form", "This order is not waiting for a delivery charge.");
     if (["completed", "cancelled"].includes(o.status)) return fail("form", "This order is finished.");
+    if (o.payment_status === "unpaid") return fail("form", "The order itself has to be paid first.");
+    if (o.paid_claim_at) return fail("form", "The customer says they have paid the charge. Check that payment first.");
     await q.query("update orders set delivery_state=$2, delivery_paise=$3::int, updated_at=now() where id=$1", [o.id, p ? "priced" : "confirmed", p]);
     await log(q, by, "Set delivery charge", ko(o), rupees(p));
     return { ok: true as const };
   });
 }
-export async function confirmDelivery(db: Db, userId: string, orderId: string, seen: number): Promise<Result | { ok: false; errors: Record<string, string>; shortPaise: number }> {
-  return db.tx(async (q) => {
-    const o = await lockOrder(q, orderId);
-    if (!o || o.user_id !== userId) return fail("form", GONE);
-    if (o.delivery_state === "confirmed") return { ok: true as const };
-    if (o.delivery_state !== "priced" || o.delivery_paise !== seen || o.payment_status === "unpaid" || ["completed", "cancelled"].includes(o.status)) return fail("form", o.payment_status === "unpaid" ? "Accept the quote first, then confirm delivery." : "The delivery charge has changed. Please check it again.");
-    if ((await post(q, userId, "delivery_charge", -seen, { orderId: o.id })) === null) return { ...fail("form", "Your wallet balance is too low."), shortPaise: seen - (await balance(q, userId)) };
-    await q.query("update orders set delivery_state='confirmed', delivery_paid_paise=$2::int, updated_at=now() where id=$1", [o.id, seen]);
-    await issueInvoice(q, o.id, "delivery_charge");
-    return { ok: true as const };
-  });
-}
-
 export type Message = { id: string; body: string; internal: boolean; created_at: Date; name: string; from_shop: boolean; files: (FileRow & { status: string })[] };
 const MSG = `select m.id,m.body,m.internal,m.created_at,u.name,u.role<>'customer' from_shop,
   coalesce((select jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'status',f.status) order by f.created_at) from files f where f.message_id=m.id),'[]') files

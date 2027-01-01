@@ -1,10 +1,12 @@
-import { listNotices, readNotices } from "@/lib/core/notices";
+import { listNotices, noticeMark, readNotices } from "@/lib/core/notices";
 import { currentUser, getDb } from "@/lib/server";
 const no = () => Response.json({ error: "Please sign in again." }, { status: 401 });
-export async function GET() {
+export async function GET(req: Request) {
   const u = await currentUser();
   if (!u || u.role === "customer") return no();
-  return Response.json(await listNotices(await getDb(), u.id), { headers: { "Cache-Control": "no-store" } });
+  const db = await getDb(), mark = await noticeMark(db, u.id), headers = { "Cache-Control": "no-store" };
+  if (new URL(req.url).searchParams.get("have") === mark) return new Response(null, { status: 204, headers });
+  return Response.json({ ...(await listNotices(db, u.id)), mark }, { headers });
 }
 export async function POST(req: Request) {
   const u = await currentUser();

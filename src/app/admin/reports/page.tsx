@@ -14,7 +14,6 @@ export default async function Page({ searchParams }: SP) {
     {!r ? <Empty>Choose a start date on or before the end date.</Empty> : <div className="grid items-start gap-5 lg:grid-cols-2">
       <section className="card"><h2>Sales</h2><dl className="divide-y divide-line">{[row("Orders and delivery paid", money(r.sales)), row("Refunds", money(0 - r.refunds)), row("Net sales", money(r.net), true)]}</dl></section>
       <section className="card"><h2>Orders</h2><dl className="divide-y divide-line">{[row("Placed", r.orders.placed), row("Completed", r.orders.completed), row("Cancelled", r.orders.cancelled)]}</dl></section>
-      <section className="card"><h2>Wallet money</h2><dl className="divide-y divide-line">{[row("Added by customers", money(r.topups)), row("Added by shop", money(r.credits)), row("Taken by shop", money(0 - r.debits))]}</dl></section>
       <section className="card"><h2>Net sales by service</h2>{r.services.length ? <dl className="divide-y divide-line">{r.services.map((s) => row(`${s.name} (${s.orders} ${s.orders === 1 ? "order" : "orders"})`, money(s.paise)))}</dl> : <p className="mt-2 text-mute">No sales in these dates.</p>}</section></div>}
     <section className="card mt-5"><h2 className="mb-4">Monthly revenue</h2><Months data={months} /></section></>;
 }

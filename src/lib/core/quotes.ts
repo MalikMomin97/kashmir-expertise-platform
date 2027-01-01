@@ -2,12 +2,11 @@ import { z } from "zod";
 import type { Db, Q } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
 import { addEvent, log } from "./events.ts";
-import { issueInvoice } from "./invoices.ts";
-import { tellWorker } from "./notices.ts";
-import { MAX_ORDER_PAISE, rupees } from "./pricing.ts";
+import { tellPayments, tellWorker } from "./notices.ts";
+import { MAX_ORDER_PAISE, parseRupees, rupees } from "./pricing.ts";
 import type { Order } from "./types.ts";
 import { scheduleFileDeletion } from "./workflow.ts";
-import { balance, parseRupees, post } from "./wallet.ts";
+import { amountDue } from "./payments.ts";
 
 export type Quote = { id: string; order_id: string; price_paise: number; note: string; expires_at: Date; status: "sent" | "accepted" | "declined" | "expired"; created_at: Date };
 const isId = (s: string) => z.uuid().safeParse(s).success;
@@ -48,7 +47,7 @@ export async function sendQuote(db: Db, by: string, raw: { orderId: string; pric
 }
 
 /** `quoteId` ties the answer to the price the customer actually saw. */
-export async function answerQuote(db: Db, userId: string, orderId: string, quoteId: string, accept: boolean): Promise<Result | { ok: false; errors: Record<string, string>; shortPaise: number }> {
+export async function answerQuote(db: Db, userId: string, orderId: string, quoteId: string, accept: boolean): Promise<Result> {
   await expireQuotes(db);
   return db.tx(async (q) => {
     const o = await lock(q, orderId);
@@ -57,11 +56,8 @@ export async function answerQuote(db: Db, userId: string, orderId: string, quote
     if (accept && x?.status === "accepted") return { ok: true as const }; // double click
     if (o.status !== "quote_sent" || x?.status !== "sent" || x.expired) return fail("form", "This quote has expired or was replaced. Please check the latest one.");
     if (accept) {
-      if ((await post(q, userId, "charge", -x.price_paise, { orderId: o.id })) === null)
-        return { ...fail("form", "Your wallet balance is too low."), shortPaise: x.price_paise - (await balance(q, userId)) };
-      await q.query("update orders set status='received', price_paise=$2::int, payment_status='paid', updated_at=now() where id=$1", [o.id, x.price_paise]);
-      await addEvent(q, o.id, "received", userId, "Quote accepted and paid");
-      await issueInvoice(q, o.id, "charge");
+      await q.query("update orders set status='received', price_paise=$2::int, updated_at=now() where id=$1", [o.id, x.price_paise]);
+      await addEvent(q, o.id, "received", userId, "Quote accepted");
     } else {
       await q.query("update orders set status='quote_requested', updated_at=now() where id=$1", [o.id]);
       await addEvent(q, o.id, "quote_requested", userId, "Quote declined");
@@ -72,7 +68,7 @@ export async function answerQuote(db: Db, userId: string, orderId: string, quote
   });
 }
 
-/** Until work starts a cancelled order is refunded in full. After that the owner names the amount. */
+/** Until work starts a cancelled order is refunded in full. After that the shop names the amount. The money is returned by UPI, see `markRefunded`. */
 export const FULL_REFUND = ["quote_requested", "quote_sent", "received", "design_approval"];
 export const OWNER_CANCEL = [...FULL_REFUND, "in_progress", "ready"];
 export async function cancelOrder(db: Db, who: { by: "customer" | "shop"; userId: string }, raw: { orderId: string; reason: string; refund?: string }): Promise<Result<{ refunded: number }>> {
@@ -84,6 +80,7 @@ export async function cancelOrder(db: Db, who: { by: "customer" | "shop"; userId
     if (!o || (who.by === "customer" && o.user_id !== who.userId)) return fail("form", GONE);
     if (o.status === "cancelled") return fail("form", "This order is already cancelled.");
     if (!(who.by === "customer" ? FULL_REFUND : OWNER_CANCEL).includes(o.status)) return fail("form", who.by === "customer" ? "Work has started, so please contact us to cancel." : "This order can no longer be cancelled.");
+    if (who.by === "customer" && o.paid_claim_at && amountDue(o)) return fail("form", "We are still checking your payment. Please message us to cancel, so we can return your money.");
     const paid = o.payment_status === "unpaid" ? 0 : (o.price_paise ?? 0) + o.delivery_paid_paise - o.refunded_paise;
     let refund = paid;
     if (paid && !FULL_REFUND.includes(o.status)) {
@@ -91,14 +88,12 @@ export async function cancelOrder(db: Db, who: { by: "customer" | "shop"; userId
       if (r === null || r > paid) return fail("refund", `Enter a refund from ₹0 to ${rupees(paid)}.`);
       refund = r;
     }
-    if (refund && (await post(q, o.user_id, "refund", refund, { orderId: o.id, reason, by: who.by === "shop" ? who.userId : undefined })) === null)
-      return fail("form", "The refund would take this wallet over its limit.");
     await q.query("update quotes set status='expired', decided_at=now() where order_id=$1 and status='sent'", [o.id]);
-    await q.query(`update orders set status='cancelled', cancelled_at=now(), cancelled_by=$2, cancel_reason=$3, refunded_paise=refunded_paise+$4::int,
-      payment_status=case when $4::int=0 then payment_status when refunded_paise+$4::int=price_paise+delivery_paid_paise then 'refunded' else 'partly_refunded' end, updated_at=now() where id=$1`,
+    await q.query(`update orders set status='cancelled', cancelled_at=now(), cancelled_by=$2, cancel_reason=$3, refund_due_paise=$4::int, paid_claim_at=null, updated_at=now() where id=$1`,
       [o.id, who.by, reason, refund]);
-    await addEvent(q, o.id, "cancelled", who.userId, refund ? `${rupees(refund)} refunded` : "");
+    await addEvent(q, o.id, "cancelled", who.userId, refund ? `${rupees(refund)} to be returned by UPI` : "");
     if (who.by === "shop") await log(q, who.userId, "Cancelled order", `KE-${o.number}`, `Refund: ${rupees(refund)}. ${reason}`);
+    if (refund && who.by === "customer") await tellPayments(q, o, `Refund to send: KE-${o.number}`, `Return ${rupees(refund)} by UPI. The customer cancelled.`);
     if (who.by === "customer") await tellWorker(q, o, `Cancelled: KE-${o.number}`, `${o.service_name}. The customer cancelled this order.`);
     await scheduleFileDeletion(q, o.id);
     return { ok: true as const, refunded: refund };

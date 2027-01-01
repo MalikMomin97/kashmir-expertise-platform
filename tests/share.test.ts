@@ -35,6 +35,7 @@ test("orders are shared equally, handed over, and passed on when someone leaves"
   expect([await who(await place()), await who(await place())]).toEqual([b, b]);
 
   // Finished work no longer counts.
+  await t.pay(first, a);
   for (const to of ["in_progress", "ready", "completed"]) await X.advance(t.db, a, first, to);
   expect(await load()).toMatchObject({ Asif: 2, Bilal: 3 });
   expect(await who(await place())).toBe(a);

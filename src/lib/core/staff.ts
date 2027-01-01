@@ -8,7 +8,7 @@ import type { User } from "./types.ts";
 
 export const PERMISSIONS = {
   orders: "See and work on orders", quotes: "Send quotes and set delivery charges", refunds: "Cancel orders and refund", services: "Change services and prices",
-  customers: "See and block customers", wallet: "See and adjust wallets", support: "Answer support tickets", reports: "See reports",
+  customers: "See and block customers", wallet: "Mark orders as paid and see payments", support: "Answer support tickets", reports: "See reports",
 } as const;
 export type Permission = keyof typeof PERMISSIONS;
 export const can = (u: Pick<User, "role" | "permissions">, p: Permission) => u.role === "owner" || (u.role === "staff" && u.permissions.includes(p));
@@ -49,7 +49,7 @@ export async function updateStaff(db: Db, by: string, id: string, change: { perm
     return { ok: true as const };
   });
 }
-export const listStaff = (db: Db) => db.query<User & { confirmed: boolean }>("select id,name,email,mobile,shop_name,role,status,created_at,wallet_paise,permissions,email_verified_at is not null confirmed from users where role='staff' order by name");
+export const listStaff = (db: Db) => db.query<User & { confirmed: boolean }>("select id,name,email,mobile,shop_name,role,status,created_at,permissions,email_verified_at is not null confirmed from users where role='staff' order by name");
 /** People an order can be given to, with how many open orders each has. */
 export const workers = (db: Db) => db.query<{ id: string; name: string; role: string; open: number }>(`select u.id,u.name,u.role,(select count(*)::int from orders o where o.assigned_to=u.id and ${OPEN}) open
   from users u where u.status='active' and u.email_verified_at is not null and (u.role='owner' or (u.role='staff' and u.permissions ? 'orders')) order by u.name`);

@@ -1,7 +1,7 @@
 # Kashmir Expertise platform
 
-All five phases of the SRS: accounts, services, orders, wallet, quotes, refunds, tracking, designs, support, staff, reports,
-Razorpay payments, invoices, policies, CSC visits and PAN requests. Recharge and bill payments (P5-05, P5-06) are not built: they depend on the provider you sign with.
+All five phases of the SRS: accounts, services, orders, UPI scanner payments, quotes, refunds, tracking, designs, support, staff, reports,
+invoices, policies and PAN requests. Recharge and bill payments (P5-05, P5-06) are not built: they depend on the provider you sign with.
 
 ## Run on this PC
     npm install
@@ -22,10 +22,7 @@ Razorpay payments, invoices, policies, CSC visits and PAN requests. Recharge and
 2. Fill in the values listed in `.env.example`, in `.env.local` and in Vercel. Use an `https://` `APP_URL`.
 3. Run `npm run setup -- <email> <mobile>` once with `DATABASE_URL` set. Run `npm run setup` again after each update.
 
-4. Add the Razorpay keys, first the test ones. Create a webhook for `payment.captured` at `/api/razorpay/webhook`.
-5. Open **Admin > Settings > Launch checklist** and work through it. Start the live platform with an empty database.
-
-Not yet tested against a real Supabase project or Razorpay account.
+4. Open **Admin > Settings > Launch checklist** and work through it. Start the live platform with an empty database.
 
 ## Layout
 - `src/lib/core`: rules for prices, orders, login and files, with no web code. Tested in `tests/`.

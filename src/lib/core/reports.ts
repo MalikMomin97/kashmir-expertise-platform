@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Db } from "./db.ts";
-/** Money comes straight from the wallet ledger, so it always agrees with it. Dates are whole days in India. */
+/** Money comes straight from the payment records, so it always agrees with them. Dates are whole days in India. */
 export async function report(db: Db, from: string, to: string) {
   if (!z.iso.date().safeParse(from).success || !z.iso.date().safeParse(to).success || from > to) return null;
   const p = [from, to], within = (c: string) => `${c} >= $1::text::date::timestamp at time zone 'Asia/Kolkata' and ${c} < ($2::text::date + 1)::timestamp at time zone 'Asia/Kolkata'`;
@@ -11,7 +11,7 @@ export async function report(db: Db, from: string, to: string) {
     from wallet_entries e join orders o on o.id=e.order_id where e.type in ('charge','delivery_charge','refund') and ${within("e.created_at")} group by 1 order by sum(e.amount_paise)`, p);
   const m = (k: string) => money[k] ?? 0;
   return { orders: orders as { placed: number; completed: number; cancelled: number }, sales: 0 - (m("charge") + m("delivery_charge")), refunds: m("refund"), net: 0 - (m("charge") + m("delivery_charge") + m("refund")),
-    topups: m("topup"), credits: m("manual_credit"), debits: 0 - m("manual_debit"), services: services.map((s) => ({ ...s, paise: Number(s.paise) })) };
+    services: services.map((s) => ({ ...s, paise: Number(s.paise) })) };
 }
 /** The last six calendar months in India, oldest first, from the same ledger entries as `report`. */
 export async function monthlyRevenue(db: Db) {

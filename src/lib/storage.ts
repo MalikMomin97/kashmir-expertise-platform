@@ -48,6 +48,12 @@ export async function remove(p: string) {
   const r = remote();
   if (r) await r.remove([p]); else await rm(local(p), { force: true });
 }
+export const DAY = 86400;
+/** A link to look at a picture on the page. It lasts a little longer than the day the browser remembers it. */
+export async function viewUrl(p: string) {
+  const r = remote();
+  return r ? must(await r.createSignedUrl(p, DAY + 600)).signedUrl : null;
+}
 export async function download(p: string, name: string): Promise<{ url: string } | { data: Buffer }> {
   const r = remote();
   return r ? { url: must(await r.createSignedUrl(p, 60, { download: name })).signedUrl } : { data: await readFile(local(p)) };

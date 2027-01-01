@@ -15,5 +15,5 @@ export default async function Page({ params, searchParams }: SP & { params: Prom
   const d = id ? await getOrder(db, id, u.id) : null;
   if (id && (!d || d.status !== "draft" || d.service_id !== s.id)) notFound();
   return <><Head title={s.name} /><p className="-mt-5 mb-7 text-mute">{s.description}</p>
-    <OrderForm key={d?.id ?? s.id} newId={randomUUID()} balance={u.wallet_paise} service={{ id: s.id, name: s.name, category: s.category, pricing: s.pricing, fields: s.fields, documents: s.documents, consent_text: s.consent_text }} draft={d ? { id: d.id, input: d.input, notes: d.notes, files: d.files } : null} /></>;
+    <OrderForm key={d?.id ?? s.id} newId={randomUUID()} service={{ id: s.id, name: s.name, category: s.category, pricing: s.pricing, fields: s.fields, documents: s.documents, consent_text: s.consent_text }} draft={d ? { id: d.id, input: d.input, notes: d.notes, files: d.files } : null} /></>;
 }

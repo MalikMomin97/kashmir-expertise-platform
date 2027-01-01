@@ -26,7 +26,7 @@ test("P1-06 a price sent by the browser is never used", async () => {
   expect(await O.saveOrder(t.db, u, { ...cards(), expectedPaise: 1 }, true)).toMatchObject({ ok: false });
   expect((await O.listOrders(t.db, { userId: u })).total).toBe(0);
   const r = await O.saveOrder(t.db, u, cards(), true);
-  expect(r.ok && (await O.getOrder(t.db, r.id, u))).toMatchObject({ status: "received", price_paise: 68000, payment_status: "paid" });
+  expect(r.ok && (await O.getOrder(t.db, r.id, u))).toMatchObject({ status: "received", price_paise: 68000, payment_status: "unpaid" });
 });
 test("submitting twice makes one order", async () => {
   const u = await t.user(), c = cards();
@@ -130,6 +130,7 @@ test("switching a service on still needs an approval for CSC services", async ()
   await setServiceActive(t.db, s.id, true, u);
 });
 test("monthly revenue covers six months and agrees with the report", async () => {
+  const c = cards(); await O.saveOrder(t.db, await t.user(), c, true); await t.pay(c.id, await t.user({}, "owner"));
   const months = await monthlyRevenue(t.db), today = new Date(Date.now() + 19800000).toISOString().slice(0, 10);
   expect(months).toHaveLength(6);
   expect(months[5].month).toBe(today.slice(0, 7));

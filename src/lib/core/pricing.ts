@@ -61,3 +61,8 @@ export function startingPrice(s: Pick<Service, "pricing">): string {
   const p = s.pricing;
   return p.mode === "quote" ? "Price on request" : `From ${rupees(p.basePaise)} / ${p.mode === "area" ? "sq ft" : p.unitLabel}`;
 }
+/** "250" or "250.50" to paise; null when it is not a plain amount. */
+export function parseRupees(s: string): number | null {
+  const t = s.trim().replace(/[₹,\s]/g, "");
+  return /^\d{1,9}(\.\d{1,2})?$/.test(t) ? Math.round(Number(t) * 100) : null;
+}

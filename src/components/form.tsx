@@ -8,7 +8,7 @@ export type FieldDef = { name: string; label: React.ReactNode; type?: string; au
 /** `prefix` keeps ids unique when a page has several forms. `buttons` replaces the single submit button. */
 export function ActionForm({ action, fields = [], submit, hidden, danger, quiet, prefix = "", upload, buttons, children }: {
   action: (s: FormState, f: FormData) => Promise<FormState>; fields?: FieldDef[]; submit?: string; hidden?: Record<string, string>; danger?: boolean; quiet?: boolean; prefix?: string;
-  upload?: { label: string; max: number; optional?: boolean }; buttons?: { name: string; value: string; label: string; quiet?: boolean }[]; children?: React.ReactNode;
+  upload?: { label: string; max: number; optional?: boolean; shrink?: boolean }; buttons?: { name: string; value: string; label: string; quiet?: boolean }[]; children?: React.ReactNode;
 }) {
   const [state, run, busy] = useActionState(action, {});
   const [files, setFiles] = useState<FileRow[]>([]), [uploading, setUploading] = useState(0);
@@ -33,7 +33,7 @@ export function ActionForm({ action, fields = [], submit, hidden, danger, quiet,
         </div>;
       })}
       {children}
-      {upload && <><Uploader id={`${prefix}files`} label={upload.label} optional={upload.optional} max={upload.max} files={files} onChange={setFiles} onBusy={(d) => setUploading((x) => x + d)} error={state.errors?.files} />
+      {upload && <><Uploader id={`${prefix}files`} label={upload.label} optional={upload.optional} max={upload.max} shrink={upload.shrink} files={files} onChange={setFiles} onBusy={(d) => setUploading((x) => x + d)} error={state.errors?.files} />
         <input type="hidden" name="files" value={JSON.stringify(files.map((f) => f.id))} /></>}
       <div className="flex flex-wrap gap-2">{buttons ? buttons.map((b) => <button key={b.value} name={b.name} value={b.value} disabled={off} className={b.quiet ? "btn-quiet" : "btn"}>{b.label}</button>)
         : <button className={danger ? "btn-quiet w-full text-danger sm:w-auto" : quiet ? "btn-quiet" : "btn w-full sm:w-auto"} disabled={off}>{busy ? "Please wait…" : submit}</button>}</div>

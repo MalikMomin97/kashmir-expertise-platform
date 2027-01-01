@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 /**
  * Content-Security-Policy: the browser runs only our own scripts, marked with a code that changes on every visit.
- * Razorpay's payment window and uploads to the file bucket are the only other places a page may reach.
+ * The file bucket (uploads and design pictures) is the only other place a page may reach.
  */
 export function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64"), dev = process.env.NODE_ENV === "development";
@@ -11,10 +11,10 @@ export function proxy(request: NextRequest) {
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' blob: data:",
+    `img-src 'self' blob: data: ${bucket}`.trim(),
     "font-src 'self'",
-    `connect-src 'self' ${bucket} https://*.razorpay.com${dev ? " ws:" : ""}`,
-    "frame-src https://api.razorpay.com https://checkout.razorpay.com",
+    `connect-src 'self' ${bucket}${dev ? " ws:" : ""}`,
+    "frame-src 'none'",
     "worker-src 'self'",
     "object-src 'none'",
     "base-uri 'self'",

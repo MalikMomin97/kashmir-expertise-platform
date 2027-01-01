@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { chime, chimeOnce, setSound, soundOn, wakeSound } from "@/lib/chime";
 import type { Notice } from "@/lib/core/notices";
 
-type Data = { rows: Notice[]; unread: number };
+type Data = { rows: Notice[]; unread: number; mark?: string };
 type Alerts = "unknown" | "phone" | "unsupported" | "blocked" | "off" | "on";
 const post = (url: string, body: object, method = "POST") => fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 const bytes = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -15,13 +15,13 @@ const ago = (d: Date) => new Intl.DateTimeFormat("en-IN", { day: "numeric", mont
 /** Notifications for the owner and staff. The alerts themselves are for computers only. */
 export function Bell() {
   const [data, setData] = useState<Data>({ rows: [], unread: 0 }), [open, setOpen] = useState(false), [alerts, setAlerts] = useState<Alerts>("unknown"), [busy, setBusy] = useState(false), [error, setError] = useState(""), [sound, setSoundOn] = useState(true);
-  const box = useRef<HTMLDivElement>(null), seen = useRef<string | null>(null), router = useRouter();
+  const box = useRef<HTMLDivElement>(null), seen = useRef<string | null>(null), have = useRef(""), router = useRouter();
   const load = useCallback(async () => {
     try {
-      const r = await fetch("/api/notices");
-      if (!r.ok) return;
+      const r = await fetch(`/api/notices?have=${have.current}`);
+      if (!r.ok || r.status === 204) return; // 204: nothing has changed
       const d: Data = await r.json(), newest = d.rows[0]?.id ?? "0";
-      setData(d);
+      setData(d); have.current = d.mark ?? "";
       if (seen.current !== null && Number(newest) > Number(seen.current)) {
         if (!d.rows[0].read_at) chimeOnce(newest);
         router.refresh(); // show the new order in the lists too
@@ -87,9 +87,9 @@ export function Bell() {
     <button className="relative grid size-11 place-items-center rounded-full bg-white/10 transition-colors hover:bg-white/20 lg:bg-navy lg:hover:bg-navy/85" aria-label={data.unread ? `Notifications, ${data.unread} new` : "Notifications"} aria-expanded={open} aria-controls="notices" onClick={() => setOpen(!open)}><Icon aria-hidden className="size-5" strokeWidth={1.8} />
       {data.unread > 0 && <span aria-hidden className="absolute -right-1 -top-1 min-w-5 rounded-full bg-gold px-1 text-center text-xs font-bold leading-5 text-ink">{data.unread > 99 ? "99+" : data.unread}</span>}</button>
     {open && <section id="notices" aria-label="Notifications" className="fixed inset-x-3 top-18 z-40 flex max-h-[min(36rem,calc(100dvh-10rem))] flex-col overflow-hidden rounded-xl border border-line bg-white text-ink shadow-2xl lg:inset-x-auto lg:right-9 lg:top-16 lg:w-96">
-      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3"><h2 className="!text-lg">Notifications</h2>{data.unread > 0 && <button className="link text-sm" onClick={() => read(data.rows[0].id, true)}>Mark all as read</button>}</div>
+      <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3"><h2 className="!text-lg">Today&apos;s notifications</h2>{data.unread > 0 && <button className="link text-sm" onClick={() => read(data.rows[0].id, true)}>Mark all as read</button>}</div>
       {data.rows.length ? <ul className="divide-y divide-line overflow-y-auto">{data.rows.map((n) => <li key={n.id}><button className={`block w-full px-4 py-3 text-left hover:bg-paper ${n.read_at ? "" : "bg-tint"}`} onClick={() => { read(n.id); setOpen(false); router.push(n.link); }}>
-        <span className={`block break-words ${n.read_at ? "" : "font-semibold"}`}>{n.title}{!n.read_at && <span className="sr-only"> (new)</span>}</span>{n.body && <span className="block break-words text-sm text-mute">{n.body}</span>}<span className="block text-xs text-mute">{ago(n.created_at)}</span></button></li>)}</ul> : <p className="px-4 py-8 text-center text-mute">Nothing yet. New orders will appear here.</p>}
+        <span className={`block break-words ${n.read_at ? "" : "font-semibold"}`}>{n.title}{!n.read_at && <span className="sr-only"> (new)</span>}</span>{n.body && <span className="block break-words text-sm text-mute">{n.body}</span>}<span className="block text-xs text-mute">{ago(n.created_at)}</span></button></li>)}</ul> : <p className="px-4 py-8 text-center text-mute">Nothing new today.</p>}
       <p className="flex items-center justify-between gap-3 border-t border-line bg-paper px-4 py-3 text-sm"><span>Sound for new notifications: <strong>{sound ? "on" : "off"}</strong></span><button className="link" aria-label={sound ? "Turn sound off" : "Turn sound on"} onClick={toggleSound}>{sound ? "Turn off" : "Turn on"}</button></p>
       {alerts !== "phone" && alerts !== "unknown" && <div className="border-t border-line bg-paper px-4 py-3 text-sm">{error && <p role="alert" className="err mb-2">{error}</p>}
         {alerts === "on" ? <p className="flex items-center justify-between gap-3"><span>Alerts are on for this computer.</span><button className="link" aria-label="Turn alerts off" disabled={busy} onClick={turnOff}>Turn off</button></p>

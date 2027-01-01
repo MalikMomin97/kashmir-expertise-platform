@@ -21,7 +21,7 @@ test("the owner hears of every order, staff only of their own", async () => {
   const c = card();
   await place(c); await place(c); // a double click is one order
   expect(await titles(owner)).toEqual(["New order KE-1001"]);
-  expect((await N.listNotices(t.db, owner)).rows[0]).toMatchObject({ body: "Plastic cards, ₹600. Given to Asif.", link: `/admin/orders/${c.id}` });
+  expect((await N.listNotices(t.db, owner)).rows[0]).toMatchObject({ body: "Plastic cards, ₹600, not paid yet. Given to Asif.", link: `/admin/orders/${c.id}` });
   expect(await titles(a)).toEqual(["New order for you: KE-1001"]);
   expect(await titles(b)).toEqual([]);
 
@@ -80,4 +80,20 @@ test("a new ticket and a customer's reply reach the owner and support staff only
   expect((await titles(owner)).slice(0, 2)).toEqual(await titles(s));
   expect([(await titles(a)).length, (await titles(b)).length]).toEqual([before.a, before.b]);
   expect(await titles(cust)).toEqual([]);
+});
+test("the bell shows today only, older ones are deleted, and its mark changes only when something changes", async () => {
+  const before = await N.listNotices(t.db, owner), mark = await N.noticeMark(t.db, owner);
+  expect(before.rows.length).toBeGreaterThan(1);
+  expect(await N.noticeMark(t.db, owner)).toBe(mark);
+  await t.db.query("update notices set created_at = now() - interval '25 hours' where id=$1::text::bigint", [before.rows[0].id]);
+  const now = await N.listNotices(t.db, owner);
+  expect(now.rows.map((n) => n.id)).toEqual(before.rows.slice(1).map((n) => n.id));
+  expect(now.unread).toBe(before.unread - 1);
+  expect(await N.noticeMark(t.db, owner)).not.toBe(mark);
+  await N.clearOldNotices(t.db);
+  expect(await t.db.query("select 1 from notices where id=$1::text::bigint", [before.rows[0].id])).toHaveLength(0);
+  expect((await N.listNotices(t.db, owner)).rows).toHaveLength(now.rows.length);
+  const m2 = await N.noticeMark(t.db, owner);
+  await N.readNotices(t.db, owner, now.rows[0].id, false);
+  expect(await N.noticeMark(t.db, owner)).not.toBe(m2);
 });
