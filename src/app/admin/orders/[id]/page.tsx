@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { adminCancelAction, advanceAction, deliveryPriceAction, designAction, markPaidAction, markRefundedAction, notReceivedAction, planAction, resultAction, sendQuoteAction, shopMessageAction } from "@/app/actions";
 import { ActionForm } from "@/components/form";
 import { DeleteOrder } from "@/components/delete-order";
+import { MarkOpened } from "@/components/mark-opened";
 import { OrderFacts } from "@/components/order-facts";
 import { FileLink, Thread } from "@/components/thread";
 import { Badge, Head, OrderBody } from "@/components/ui";
@@ -31,6 +32,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
   const due = amountDue(o), checks = can(u, "wallet");
   const canDesign = (o.status === "received" || o.status === "design_approval") && !unpaid;
   return <><Head title={`${o.service_name} · ${orderNumber(o.number)}`}><Badge status={o.status} /></Head><p className="-mt-4 mb-5 text-mute">Submitted {when(o.submitted_at)}</p>
+    {live && !x.events.some((e) => e.status === "opened" && e.created_by === u.id) && <MarkOpened orderId={o.id} />}
     <div className="space-y-5">
     {c && <section className="card"><h2>Customer</h2><p className="mt-1">{can(u, "customers") ? <Link className="link" href={`/admin/customers/${c.id}`}>{c.name}</Link> : c.name}{c.shop_name && `, ${c.shop_name}`}</p><p className="break-words text-mute"><a href={`tel:+91${c.mobile}`}>{c.mobile}</a> · {c.email}</p></section>}
     {due && <section className="card"><h2>{o.paid_claim_at ? `Check payment of ${rupees(due.paise)}` : `Waiting for ${rupees(due.paise)}`}{due.type === "delivery_charge" && " for delivery"}</h2>
@@ -46,7 +48,7 @@ export default async function Page({ params }: { params: Promise<{ id: string }>
       <section className="card"><h2 className="mb-3">Plan</h2><ActionForm prefix="plan-" action={planAction} submit="Save plan" quiet hidden={hidden} fields={[{ name: "assigned", label: "Who is doing it", options: [...(o.assigned_to ? [] : [["", "Nobody yet"] as [string, string]]), ...people.map((p): [string, string] => [p.id, `${p.id === u.id ? `${p.name} (me)` : p.name}, ${p.open} open`])], value: o.assigned_to ?? "", hint: "To hand this order over, choose another person and save." }, { name: "expected", label: "Expected date", type: "date", optional: true, value: o.expected_date ? isoDay(o.expected_date) : "", hint: "The customer sees this date." }]} /></section></div>}
     {(canDesign || x.designs.length > 0) && <section className="card"><h2 className="mb-3">Designs</h2>{x.designs.length > 0 && <ul className="mb-5 space-y-3">{x.designs.map((d) => <li key={d.id}>Version {d.version}: <FileLink f={{ id: d.file_id, name: d.file_name, size: 0, status: d.file_status }} /> <span className="font-medium">{{ sent: "Waiting for customer", approved: "Approved", changes: "Changes wanted", replaced: "Replaced" }[d.status]}</span>{d.feedback && <span className="block whitespace-pre-line break-words">“{d.feedback}”</span>}</li>)}</ul>}
       {canDesign && <div className="max-w-lg"><ActionForm prefix="design-" action={designAction} submit="Send for approval" hidden={hidden} fields={[{ name: "note", label: "Note to customer", optional: true, rows: 2 }]} upload={{ label: "Design file", max: 1 }} /></div>}</section>}
-    <OrderFacts o={o} events={x.events} invoices={invoices} invoiceBase={`/admin/orders/${o.id}/invoice`} />
+    <OrderFacts staff o={o} events={x.events} invoices={invoices} invoiceBase={`/admin/orders/${o.id}/invoice`} />
     <OrderBody o={o} />
     {o.consent_at && <section className="card"><h2>Consent</h2><p className="mt-1">“{o.consent_text}”</p><p className="mt-1 text-mute">Given {when(o.consent_at)}</p></section>}
     {!waiting && o.status !== "cancelled" && !unpaid && <section className="card"><h2 className="mb-3">Finished files or slips</h2>{x.results.length > 0 && <ul className="mb-4 space-y-2">{x.results.map((f) => <li key={f.id}><FileLink f={f} /></li>)}</ul>}<ActionForm prefix="result-" action={resultAction} submit="Give to customer" quiet hidden={hidden} upload={{ label: "Add files", max: 10 }} /></section>}

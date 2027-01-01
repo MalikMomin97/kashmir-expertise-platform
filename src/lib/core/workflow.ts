@@ -39,6 +39,16 @@ export async function advance(db: Db, by: string, orderId: string, to: string): 
     return { ok: true as const };
   });
 }
+/** Notes the first time each staff member opens an unfinished order. */
+export async function markOpened(db: Db, by: string, orderId: string) {
+  return db.tx(async (q) => {
+    const o = await lockOrder(q, orderId);
+    if (!o || ["draft", "completed", "cancelled"].includes(o.status)) return false;
+    if ((await q.query("select 1 from order_events where order_id=$1 and status='opened' and created_by=$2", [o.id, by])).length) return false;
+    await addEvent(q, o.id, "opened", by);
+    return true;
+  });
+}
 /** Identity documents go sooner than print files. */
 export async function scheduleFileDeletion(q: Q, orderId: string) {
   const s = await getSettings(q);
@@ -145,8 +155,11 @@ export type Message = { id: string; body: string; internal: boolean; created_at:
 const MSG = `select m.id,m.body,m.internal,m.created_at,u.name,u.role<>'customer' from_shop,
   coalesce((select jsonb_agg(jsonb_build_object('id',f.id,'name',f.name,'mime',f.mime,'size',f.size,'status',f.status) order by f.created_at) from files f where f.message_id=m.id),'[]') files
   from messages m join users u on u.id=m.user_id`;
+/** `name` is who did it. Customers get neither names nor the times staff opened the order. */
+export type OrderEvent = { status: Status | "opened"; note: string; created_at: Date; created_by: string | null; name: string | null };
 export async function orderExtras(db: Db, orderId: string, shop: boolean) {
-  const events = await db.query<{ status: Status; note: string; created_at: Date; name: string | null }>("select e.status,e.note,e.created_at,u.name from order_events e left join users u on u.id=e.created_by where order_id=$1 order by e.id", [orderId]);
+  const events = await db.query<OrderEvent>(`select e.status,e.note,e.created_at,case when $2::boolean then e.created_by end created_by,case when $2::boolean then u.name end name
+    from order_events e left join users u on u.id=e.created_by where order_id=$1 and ($2::boolean or e.status<>'opened') order by e.id`, [orderId, shop]);
   const designs = await db.query<Design>("select d.*, f.name file_name, f.status file_status from designs d join files f on f.id=d.file_id where d.order_id=$1 order by version desc", [orderId]);
   const messages = await db.query<Message>(`${MSG} where m.order_id=$1 and ($2::boolean or not m.internal) order by m.created_at, m.id`, [orderId, shop]);
   const results = await db.query<FileRow>("select id,name,mime,size from files where order_id=$1 and kind='result' and status='ready' order by created_at", [orderId]);

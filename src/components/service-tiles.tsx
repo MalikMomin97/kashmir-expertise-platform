@@ -2,6 +2,17 @@ import Link from "next/link";
 import { CreditCard, FileText, Gift, Palette, Printer } from "lucide-react";
 import { ServiceArt } from "./service-art";
 import type { Tile } from "@/lib/core/service-list";
+import { SECTIONS, type Section } from "@/lib/core/types";
+
+/** What each group looks like: a product name the drawings know. */
+const LOOK: Record<Section, [string, string]> = { "Printing Service": ["Bill books", "Printing"], "Online Forms": ["Form", "Forms"], "Gift Items": ["Photo frame", "Gifts"], "Designing": ["Logo design", "Design"], "Govt Forms": ["ID card", "Cards"], "Other Services": ["Visiting cards", "Cards"] };
+export const GROUPS = "grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6", GROUP = "tile group-tile items-center text-center";
+export const groupsOf = (all: { section: Section }[]) => SECTIONS.map((g) => ({ g, n: all.filter((s) => s.section === g).length })).filter((x) => x.n);
+export const GroupFace = ({ g, n }: { g: Section; n: number }) => <><span className="slot block w-full"><ServiceArt name={LOOK[g][0]} category={LOOK[g][1]} /></span><span className="mt-2 block font-bold leading-tight">{g}</span><span className="text-sm text-mute">{n} {n === 1 ? "service" : "services"}</span></>;
+/** The groups as links to the Services page. */
+export const GroupLinks = ({ services }: { services: { section: Section }[] }) =>
+  <ul className={GROUPS}>{groupsOf(services).map(({ g, n }) => <li key={g}><Link className={GROUP} href={`/services?${new URLSearchParams({ group: g })}`}><GroupFace g={g} n={n} /></Link></li>)}</ul>;
+
 const ICON = { "Printing Service": Printer, "Online Forms": FileText, "Gift Items": Gift, "Designing": Palette, "Govt Forms": CreditCard, "Other Services": FileText };
 /** A long list appears at once; only a short one is animated. */
 export const ServiceGrid = ({ services }: { services: Tile[] }) =>

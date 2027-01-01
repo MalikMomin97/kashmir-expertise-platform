@@ -213,6 +213,10 @@ export async function advanceAction(_: FormState, f: FormData): Promise<FormStat
   const u = await requireStaff("orders");
   return done(await X.advance(await getDb(), u.id, str(f, "orderId"), str(f, "to")), "Status updated.");
 }
+export async function openedAction(orderId: string) {
+  const u = await requireStaff("orders");
+  if (await X.markOpened(await getDb(), u.id, String(orderId))) revalidatePath(`/admin/orders/${orderId}`);
+}
 export async function planAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireStaff("orders"), values = { assigned: str(f, "assigned"), expected: str(f, "expected") };
   return done(await X.setPlan(await getDb(), u.id, str(f, "orderId"), values.assigned, values.expected), "Saved.", values);

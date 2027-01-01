@@ -34,9 +34,18 @@ test("orders are shared equally, handed over, and passed on when someone leaves"
   expect(await load()).toMatchObject({ Asif: 3, Bilal: 1 });
   expect([await who(await place()), await who(await place())]).toEqual([b, b]);
 
+  // Each person's first look is kept, for staff only.
+  expect([await X.markOpened(t.db, b, first), await X.markOpened(t.db, a, first), await X.markOpened(t.db, a, first)]).toEqual([true, true, false]);
+
   // Finished work no longer counts.
   await t.pay(first, a);
   for (const to of ["in_progress", "ready", "completed"]) await X.advance(t.db, a, first, to);
+  const history = async (shop: boolean) => (await X.orderExtras(t.db, first, shop)).events;
+  expect((await history(true)).filter((e) => e.status === "opened").map((e) => e.name)).toEqual(["Bilal", "Asif"]);
+  expect((await history(true)).at(-1)).toMatchObject({ status: "completed", name: "Asif" });
+  expect((await history(false)).some((e) => e.status === "opened" || e.name || e.created_by)).toBe(false);
+  expect(await X.markOpened(t.db, owner, first)).toBe(false); // finished
+  expect(await X.markOpened(t.db, owner, draft)).toBe(false);
   expect(await load()).toMatchObject({ Asif: 2, Bilal: 3 });
   expect(await who(await place())).toBe(a);
 
