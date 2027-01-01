@@ -9,6 +9,7 @@ import * as W from "@/lib/core/wallet";
 import { rupees } from "@/lib/core/pricing";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { confirmsEmail, sendMail } from "@/lib/mail";
+import { confirmMail, resetMail } from "@/lib/core/email";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
@@ -33,9 +34,8 @@ export async function loginAction(_: FormState, f: FormData): Promise<FormState>
 }
 const site = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
 async function sendConfirm(userId: string) {
-  const c = await A.startEmailCheck(await getDb(), userId);
-  if (c) after(() => sendMail(c.email, "Confirm your email for Kashmir Expertise",
-    `Hello ${c.name},\n\nOpen this link within one hour to confirm your email and start using your account:\n${site()}/verify-email?token=${c.token}\n\nIf you were not expecting this, you can ignore this email.`)
+  const db = await getDb(), c = await A.startEmailCheck(db, userId);
+  if (c) after(async () => sendMail(c.email, confirmMail(c.name, `${site()}/verify-email?token=${c.token}`, c.staff), await getSettings(db))
     .catch((e) => console.error("Confirmation email failed", e)));
 }
 export async function verifyEmailAction(_: FormState, f: FormData): Promise<FormState> {
@@ -65,13 +65,9 @@ export async function registerAction(_: FormState, f: FormData): Promise<FormSta
 export async function logoutAction() { await stopSession(); redirect("/login"); }
 
 export async function forgotAction(_: FormState, f: FormData): Promise<FormState> {
-  const r = await A.requestReset(await getDb(), str(f, "email").slice(0, 200), await clientIp());
-  if (r) {
-    const link = `${site()}/reset-password?token=${r.token}`;
-    after(() => sendMail(r.email, "Reset your Kashmir Expertise password",
-      `Hello ${r.name},\n\nOpen this link within one hour to choose a new password:\n${link}\n\nIf you did not ask for this, you can ignore this email.`)
-      .catch((e) => console.error("Password reset email failed", e)));
-  }
+  const db = await getDb(), r = await A.requestReset(db, str(f, "email").slice(0, 200), await clientIp());
+  if (r) after(async () => sendMail(r.email, resetMail(r.name, `${site()}/reset-password?token=${r.token}`), await getSettings(db))
+    .catch((e) => console.error("Password reset email failed", e)));
   return { message: "If that email has an account, a reset link is on its way. It works for one hour." };
 }
 export async function resetAction(_: FormState, f: FormData): Promise<FormState> {

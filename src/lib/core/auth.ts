@@ -158,11 +158,11 @@ export async function resetPassword(db: Db, t: string, next: string): Promise<Re
 
 /** A link to confirm an email, good for one hour. Null when it is already confirmed or too many were asked for. */
 export async function startEmailCheck(db: Db, userId: string) {
-  const [u] = await db.query("select name, email from users where id=$1 and email_verified_at is null and status='active'", [userId]);
+  const [u] = await db.query("select name, email, role from users where id=$1 and email_verified_at is null and status='active'", [userId]);
   if (!u || !(await allow(db, `confirm:${userId}`, 4, 60))) return null;
   const t = token();
   await db.query("insert into email_checks(token_hash,user_id,expires_at) values ($1,$2, now() + interval '1 hour')", [sha(t), userId]);
-  return { token: t, name: u.name as string, email: u.email as string };
+  return { token: t, name: u.name as string, email: u.email as string, staff: u.role !== "customer" };
 }
 /** Returns the person when the link is good. Each link works once. */
 export async function confirmEmail(db: Db, t: string): Promise<Pick<User, "id" | "role"> | null> {
