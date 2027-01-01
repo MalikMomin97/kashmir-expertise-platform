@@ -103,6 +103,24 @@ test("P3-09 ticket status follows the conversation and tickets are private", asy
   expect(await X.getTicket(t.db, r.id, stranger.id)).toBeNull();
   expect((await X.replyTicket(t.db, stranger, r.id, "hi", false, [])).ok).toBe(false);
 });
+test("new staff set their own password from the emailed link, which also confirms their email", async () => {
+  const r = await S.addStaff(t.db, owner, { name: "Nadia", email: "nadia@example.com", mobile: "9111111122", permissions: ["support"] }, false); if (!r.ok) throw new Error();
+  const signIn = async (p: string) => (await A.login(t.db, "nadia@example.com", p, "77")).ok, confirmed = async () => (await S.listStaff(t.db)).find((s) => s.id === r.userId)!.confirmed;
+  const old = (await A.startInvite(t.db, r.userId))!, now = (await A.startInvite(t.db, r.userId))!;
+  expect(now.email).toBe("nadia@example.com");
+  expect((await A.resetPassword(t.db, old.token, "Chinar-tree7")).ok).toBe(false); // replaced by the newer link
+  expect((await A.resetPassword(t.db, now.token, "weak")).ok).toBe(false);
+  expect([await confirmed(), await signIn("Chinar-tree7")]).toEqual([false, false]);
+  expect((await A.resetPassword(t.db, now.token, "Chinar-tree7")).ok).toBe(true);
+  expect([await confirmed(), await signIn("Chinar-tree7")]).toEqual([true, true]);
+  expect((await A.resetPassword(t.db, now.token, "Walnut-wood8!")).ok).toBe(false); // works once
+  const late = (await A.startInvite(t.db, r.userId))!;
+  expect(await signIn("Chinar-tree7")).toBe(true); // asking for a link changes nothing yet
+  await t.db.query("update password_resets set expires_at=now() - interval '1 second' where user_id=$1", [r.userId]);
+  expect((await A.resetPassword(t.db, late.token, "Walnut-wood8!")).ok).toBe(false);
+  await S.updateStaff(t.db, owner, r.userId, { blocked: true });
+  for (const id of [r.userId, owner, await t.user()]) expect(await A.startInvite(t.db, id)).toBeNull(); // blocked, owner, customer
+});
 test("P3-10 staff get only what they were given, and only the owner role is all-powerful", async () => {
   const r = await S.addStaff(t.db, owner, { name: "Staff One", email: "staff@example.com", mobile: "9111111111", permissions: ["orders", "nonsense"] });
   if (!r.ok) throw new Error();

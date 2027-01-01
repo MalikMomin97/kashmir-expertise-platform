@@ -1,12 +1,12 @@
 import { expect, test } from "vitest";
-import { confirmMail, mailHtml, mailText, resetMail } from "../src/lib/core/email.ts";
+import { confirmMail, inviteMail, mailHtml, mailText, resetMail } from "../src/lib/core/email.ts";
 const shop = { businessName: "Kashmir Expertise", address: "Sonwar, Srinagar", phone: "+91 80000 00000", email: "shop@example.com" };
 const link = "https://example.com/verify-email?token=abc_-1";
 
 test("both versions of each email carry the link, the time limit and the shop", () => {
-  for (const m of [confirmMail("Aa", link, false), confirmMail("Aa", link, true), resetMail("Aa", link)])
-    for (const out of [mailHtml(m, shop), mailText(m, shop)]) for (const x of ["Hello Aa,", link, "one hour", m.button, shop.businessName, shop.address]) expect(out).toContain(x);
-  expect(confirmMail("Aa", link, true).text).toContain("staff");
+  for (const m of [confirmMail("Aa", link), inviteMail("Aa", link), resetMail("Aa", link)])
+    for (const out of [mailHtml(m, shop), mailText(m, shop)]) for (const x of ["Hello Aa,", link, m.lasts ?? "one hour", m.button, shop.businessName, shop.address]) expect(out).toContain(x);
+  expect(inviteMail("Aa", link).text).toContain("staff");
 });
 test("a name cannot put its own HTML into an email", () => {
   const html = mailHtml(resetMail(`<a href="https://bad.example">Click</a>`, link), shop);

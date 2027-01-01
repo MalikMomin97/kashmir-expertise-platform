@@ -15,7 +15,7 @@ export const can = (u: Pick<User, "role" | "permissions">, p: Permission) => u.r
 const clean = (p: string[]) => [...new Set(p)].filter((x) => Object.hasOwn(PERMISSIONS, x));
 const list = (p: string[]) => p.map((x) => PERMISSIONS[x as Permission]).filter(Boolean).join(", ") || "none";
 
-/** `confirmed` false means they must open the emailed link before they can sign in or get orders. */
+/** `confirmed` false means they must set their password from the emailed link before they can sign in or get orders. */
 export async function addStaff(db: Db, by: string, raw: { name: string; email: string; mobile: string; permissions: string[] }, confirmed = true): Promise<Result<{ userId: string; password: string }>> {
   const password = newPassword(), perms = clean(raw.permissions);
   const r = await register(db, { ...raw, shop_name: "", password }, "staff", confirmed);

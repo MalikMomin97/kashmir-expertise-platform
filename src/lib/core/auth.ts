@@ -26,7 +26,7 @@ const COMMON = ["password", "qwerty", "12345", "kashmir", "admin", "welcome", "l
 export const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(200, "Use fewer than 200 characters.")
   .refine((s) => /\p{Lu}/u.test(s) && /\p{Ll}/u.test(s) && /\d/.test(s) && /[^\p{L}\d\s]/u.test(s), "Use a capital letter, a small letter, a number and a symbol.")
   .refine((s) => !COMMON.some((w) => s.toLowerCase().includes(w)), "This password is too easy to guess. Choose another.");
-/** A first password for an account the shop creates. The ending makes sure it meets the rules above. */
+/** A random password for an account the shop creates. Staff replace it with their own. The ending makes sure it meets the rules above. */
 export const newPassword = () => `${randomBytes(9).toString("hex")}-Ke7`;
 export const profileSchema = z.object({
   name: z.string().trim().min(2, "Enter your full name.").max(100),
@@ -156,13 +156,24 @@ export async function resetPassword(db: Db, t: string, next: string): Promise<Re
   });
 }
 
+/** A link for staff to set their own password, good for one day. `resetPassword` accepts it and confirms the email. Only the newest link works. */
+export async function startInvite(db: Db, userId: string) {
+  return db.tx(async (q) => {
+    const [u] = await q.query("select id, name, email from users where id=$1 and role='staff' and status='active' for no key update", [userId]);
+    if (!u) return null;
+    const t = token();
+    await q.query("delete from password_resets where user_id=$1", [u.id]);
+    await q.query("insert into password_resets(token_hash,user_id,expires_at) values ($1,$2, now() + interval '1 day')", [sha(t), u.id]);
+    return { token: t, name: u.name as string, email: u.email as string };
+  });
+}
 /** A link to confirm an email, good for one hour. Null when it is already confirmed or too many were asked for. */
 export async function startEmailCheck(db: Db, userId: string) {
-  const [u] = await db.query("select name, email, role from users where id=$1 and email_verified_at is null and status='active'", [userId]);
+  const [u] = await db.query("select name, email from users where id=$1 and email_verified_at is null and status='active'", [userId]);
   if (!u || !(await allow(db, `confirm:${userId}`, 4, 60))) return null;
   const t = token();
   await db.query("insert into email_checks(token_hash,user_id,expires_at) values ($1,$2, now() + interval '1 hour')", [sha(t), userId]);
-  return { token: t, name: u.name as string, email: u.email as string, staff: u.role !== "customer" };
+  return { token: t, name: u.name as string, email: u.email as string };
 }
 /** Returns the person when the link is good. Each link works once. */
 export async function confirmEmail(db: Db, t: string): Promise<Pick<User, "id" | "role"> | null> {

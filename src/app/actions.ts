@@ -9,7 +9,7 @@ import * as Pay from "@/lib/core/payments";
 import { parseRupees, rupees } from "@/lib/core/pricing";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { confirmsEmail, sendMail } from "@/lib/mail";
-import { confirmMail, resetMail } from "@/lib/core/email";
+import { confirmMail, inviteMail, resetMail } from "@/lib/core/email";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
@@ -36,13 +36,13 @@ export async function loginAction(_: FormState, f: FormData): Promise<FormState>
 const site = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, "");
 async function sendConfirm(userId: string) {
   const db = await getDb(), c = await A.startEmailCheck(db, userId);
-  if (c) after(async () => sendMail(c.email, confirmMail(c.name, `${site()}/verify-email?token=${c.token}`, c.staff), await getSettings(db))
+  if (c) after(async () => sendMail(c.email, confirmMail(c.name, `${site()}/verify-email?token=${c.token}`), await getSettings(db))
     .catch((e) => console.error("Confirmation email failed", e)));
 }
 export async function verifyEmailAction(_: FormState, f: FormData): Promise<FormState> {
   const db = await getDb(), u = await A.confirmEmail(db, str(f, "token").slice(0, 200));
   if (!u) return { errors: { form: "This link has expired or was already used. Sign in with your email and password and we will send a new one." } };
-  if (u.role !== "customer") { // staff still need the password the shop gave them
+  if (u.role !== "customer") { // staff sign in with their own password
     await db.tx(shareOut);
     changed();
     redirect("/login?confirmed=1");
@@ -78,7 +78,7 @@ export async function resetAction(_: FormState, f: FormData): Promise<FormState>
   await db.tx(shareOut); // a reset also confirms the email, so a new staff member can now get orders
   changed();
   await stopSession();
-  redirect("/login?reset=1");
+  redirect(str(f, "first") ? "/login?ready=1" : "/login?reset=1");
 }
 export async function profileAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireCustomer();
@@ -258,13 +258,25 @@ export async function closeTicketAction(f: FormData) {
 }
 
 // Staff and settings: owner only
+/** Waits for the email, so the owner knows at once when it could not be sent. */
+async function sendInvite(id: string): Promise<FormState> {
+  const db = await getDb(), i = await A.startInvite(db, id);
+  if (!i) return { errors: { form: "This person cannot get a link. Check that they are not blocked." } };
+  try { await sendMail(i.email, inviteMail(i.name, `${site()}/set-password?token=${i.token}`), await getSettings(db)); }
+  catch (e) { console.error("Staff email failed", e); return { errors: { form: `The email to ${i.email} could not be sent. Check the email settings, then open ${i.name} in the staff list and send the link again.` } }; }
+  return { message: `We sent an email to ${i.email}. ${i.name} sets their own password from the link in it, then signs in. The link works for one day.` };
+}
+export async function staffLinkAction(_: FormState, f: FormData): Promise<FormState> {
+  await requireOwner();
+  return sendInvite(str(f, "id"));
+}
 export async function addStaffAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireOwner(), values = { name: str(f, "name"), email: str(f, "email"), mobile: str(f, "mobile") };
-  const confirm = confirmsEmail(), r = await S.addStaff(await getDb(), u.id, { ...values, permissions: f.getAll("permission").map(String) }, !confirm);
+  const r = await S.addStaff(await getDb(), u.id, { ...values, permissions: f.getAll("permission").map(String) }, false);
   if (!r.ok) return { errors: r.errors, values };
-  if (confirm) await sendConfirm(r.userId);
+  const sent = await sendInvite(r.userId);
   changed();
-  return { message: `Added. Their first password is ${r.password} and it is shown only once. Give it to them privately and ask them to change it.${confirm ? " They must first open the link we emailed them." : ""}` };
+  return sent.errors ? { errors: { form: `${values.name.trim()} was added. ${sent.errors.form}` } } : sent;
 }
 export async function staffAccessAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireOwner();

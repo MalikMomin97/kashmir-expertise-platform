@@ -1,2 +1,3 @@
+import { Boxes } from "./boxes";
 import { PERMISSIONS } from "@/lib/core/staff";
-export const PermissionBoxes = ({ on = [] }: { on?: string[] }) => <fieldset><legend className="label">What they can do</legend>{Object.entries(PERMISSIONS).map(([k, l]) => <label key={k} className="flex min-h-11 items-center gap-3"><input type="checkbox" name="permission" value={k} defaultChecked={on.includes(k)} className="size-5 accent-gold" />{l}</label>)}</fieldset>;
+export const PermissionBoxes = ({ on = [] }: { on?: string[] }) => <Boxes legend="What they can do" name="permission" options={Object.entries(PERMISSIONS)} on={on} />;
