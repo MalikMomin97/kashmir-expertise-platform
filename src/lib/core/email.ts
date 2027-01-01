@@ -24,6 +24,9 @@ export const resetMail = (name: string, link: string): Email => ({
   note: "If you did not ask for this, you can ignore this email. Your password stays the same.",
 });
 
+/** Shows the customer's name as the sender. The address stays our own: mail that claims to come from someone else's is blocked or marked as spam. */
+export const sentFor = (from: string, customer: string, shop: string) => ({ name: `${customer} via ${shop}`, address: (/<([^<>]+)>\s*$/.exec(from)?.[1] ?? from).trim() });
+
 /** To the shop, at the moment the customer opens WhatsApp to send the screenshot. */
 export const paidMail = (shop: string, c: Claim, link: string): Email => ({
   subject: `Check payment: KE-${c.number}, ${rupees(c.paise)}`, title: "Customer says they have paid", name: shop, link, button: "Open the order", lasts: null,

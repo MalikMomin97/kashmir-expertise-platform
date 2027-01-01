@@ -150,7 +150,7 @@ export async function claimPaidAction(id: string) {
   // Sent after the reply, so a slow or failed email never holds up the customer. The bell in the app has the same news.
   if (c && await A.allow(db, `paid-mail:${u.id}`, 20, 1440)) after(async () => {
     const s = await getSettings(db);
-    await sendMail(s.email, paidMail(s.businessName, c, `${site()}/admin/orders/${c.orderId}`), s, c.email).catch((e) => console.error("Payment email failed", e));
+    await sendMail(s.email, paidMail(s.businessName, c, `${site()}/admin/orders/${c.orderId}`), s, c).catch((e) => console.error("Payment email failed", e));
   });
 }
 export async function markPaidAction(_: FormState, f: FormData): Promise<FormState> {

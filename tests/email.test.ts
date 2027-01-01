@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { confirmMail, inviteMail, mailHtml, mailText, paidMail, resetMail } from "../src/lib/core/email.ts";
+import { confirmMail, inviteMail, mailHtml, mailText, paidMail, resetMail, sentFor } from "../src/lib/core/email.ts";
 const shop = { businessName: "Kashmir Expertise", address: "Sonwar, Srinagar", phone: "+91 80000 00000", email: "shop@example.com" };
 const link = "https://example.com/verify-email?token=abc_-1";
 
@@ -22,4 +22,15 @@ test("the payment email to the shop has the order details and no time limit", ()
   const m = paidMail("Kashmir Expertise", { orderId: "x", number: 1009, service: "Cards <b>", paise: 60000, delivery: false, name: "Aamir", mobile: "9000000001", email: "a@example.com" }, link);
   for (const out of [mailHtml(m, shop), mailText(m, shop)]) { for (const x of ["KE-1009", "₹600", "Aamir", "9000000001", "a@example.com", "WhatsApp", link]) expect(out).toContain(x); expect(out).not.toContain("This works once"); }
   expect(mailHtml(m, shop)).not.toContain("<b>");
+});
+test("the payment email shows the customer's name but is sent from our own address", async () => {
+  const { default: nodemailer } = await import("nodemailer"), send = async (name: string) => {
+    const m = await nodemailer.createTransport({ streamTransport: true, buffer: true }).sendMail({ from: sentFor("Kashmir Expertise <shop@example.com>", name, "Kashmir Expertise"), replyTo: { name, address: "a@example.com" }, to: "shop@example.com", subject: "x", text: "x" });
+    return { raw: String(m.message), from: m.envelope.from };
+  };
+  const ok = await send("Aamir Khan");
+  expect(ok.raw).toContain("From: Aamir Khan via Kashmir Expertise <shop@example.com>"); expect(ok.raw).toMatch(/Reply-To: "?Aamir Khan"? <a@example.com>/);
+  const bad = await send('X" <evil@bad.example>\r\nBcc: evil@bad.example');
+  expect(bad.from).toBe("shop@example.com"); expect(bad.raw).not.toMatch(/^Bcc:/m);
+  expect(sentFor("shop@example.com", "A", "B").address).toBe("shop@example.com");
 });
