@@ -3,12 +3,13 @@ import { json, type Db } from "./db.ts";
 import { log } from "./events.ts";
 import { startingPrice } from "./pricing.ts";
 import { fail, type Result } from "./auth.ts";
-import type { Service } from "./types.ts";
+import { SECTIONS, type Service } from "./types.ts";
 
 const paise = z.number({ error: "Enter a price." }).int().min(0, "Prices cannot be negative.").max(100_000_000, "That price is too large.");
 export const serviceSchema = z.object({
   name: z.string().trim().min(2, "Enter a service name.").max(100),
   code: z.string().trim().max(20, "Keep the service ID under 20 characters.").default(""),
+  section: z.enum(SECTIONS, { error: "Choose where customers find this." }).default("Other Services"),
   category: z.string().trim().min(2, "Enter a category.").max(60, "Keep the category under 60 characters."),
   description: z.string().trim().max(500),
   active: z.boolean(),
@@ -43,14 +44,14 @@ export async function saveService(db: Db, id: string | null, raw: unknown, by: s
   const p = serviceSchema.safeParse(raw);
   if (!p.success) { const i = p.error.issues[0]; return fail(String(i.path[0] === "pricing" ? i.path[1] : i.path[0] ?? "form"), i.message); }
   const d = p.data;
-  const v = [d.name, d.category, d.description, json(d.pricing), json(d.fields), d.active, d.sort, json(d.documents), d.consent_text, d.approval_ref, d.code];
+  const v = [d.name, d.category, d.description, json(d.pricing), json(d.fields), d.active, d.sort, json(d.documents), d.consent_text, d.approval_ref, d.code, d.section];
   return db.tx(async (q) => {
   // Two services may not share an ID. The unique index settles the rare race.
   if (d.code && (await q.query("select 1 from services where code=$1 and ($2::uuid is null or id<>$2::uuid)", [d.code, id])).length) return fail("code", "Another service already has this ID.");
   const [old] = id ? await q.query<Service>("select * from services where id=$1 for update", [id]) : [];
   const [r] = id
-    ? await q.query("update services set name=$1,category=$2,description=$3,pricing=$4::text::jsonb,fields=$5::text::jsonb,active=$6,sort=$7,documents=$8::text::jsonb,consent_text=$9,approval_ref=$10,code=$11,updated_at=now() where id=$12 returning id", [...v, id])
-    : await q.query("insert into services(name,category,description,pricing,fields,active,sort,documents,consent_text,approval_ref,code) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8::text::jsonb,$9,$10,$11) returning id", v);
+    ? await q.query("update services set name=$1,category=$2,description=$3,pricing=$4::text::jsonb,fields=$5::text::jsonb,active=$6,sort=$7,documents=$8::text::jsonb,consent_text=$9,approval_ref=$10,code=$11,section=$12,updated_at=now() where id=$13 returning id", [...v, id])
+    : await q.query("insert into services(name,category,description,pricing,fields,active,sort,documents,consent_text,approval_ref,code,section) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8::text::jsonb,$9,$10,$11,$12) returning id", v);
   if (!r) return fail("form", "This service no longer exists.");
   if (by) await log(q, by, old ? "Changed service" : "Added service", d.name, `${old ? `${startingPrice(old)}, ${old.active ? "on" : "off"} → ` : ""}${startingPrice(d)}, ${d.active ? "on" : "off"}${d.approval_ref ? `. Approval: ${d.approval_ref}` : ""}`);
   return { ok: true as const, id: r.id as string };
@@ -103,7 +104,7 @@ export async function seedServices(db: Db) {
   const [c] = await db.query("select count(*)::int n from services where documents='[]'");
   if (c.n) return 0;
   for (const [i, s] of SAMPLE.entries()) {
-    const r = await saveService(db, null, { ...s, active: true, sort: (i + 1) * 10 });
+    const r = await saveService(db, null, { ...s, section: ({ Design: "Designing", Gifts: "Gift Items" } as Record<string, string>)[s.category] ?? "Printing Service", active: true, sort: (i + 1) * 10 });
     if (!r.ok) throw new Error(`${s.name}: ${JSON.stringify(r.errors)}`);
   }
   return SAMPLE.length;

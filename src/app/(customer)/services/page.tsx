@@ -1,10 +1,11 @@
-import { Catalogue } from "@/components/service-grid";
-import { one, type SP } from "@/components/ui";
+import { ServiceBrowser } from "@/components/service-browser";
+import { Empty, Head } from "@/components/ui";
+import { tiles } from "@/lib/core/service-list";
 import { listServices } from "@/lib/core/services";
 import { getDb, requireCustomer } from "@/lib/server";
 export const metadata = { title: "Services" };
-export default async function Page({ searchParams }: SP) {
+export default async function Page() {
   await requireCustomer();
-  const sp = await searchParams;
-  return <Catalogue all={await listServices(await getDb(), true)} q={one(sp.q)?.slice(0, 100)} category={one(sp.category)?.slice(0, 60)} />;
+  const services = tiles(await listServices(await getDb(), true));
+  return <><Head title="Services" />{services.length ? <ServiceBrowser services={services} /> : <Empty>Nothing is available here right now.</Empty>}</>;
 }

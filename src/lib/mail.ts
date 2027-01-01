@@ -6,8 +6,6 @@ import { mailHtml, mailText, type Email, type Sender } from "./core/email";
 import nodemailer from "nodemailer";
 
 /** Email is used for two things only: confirming a new customer or staff account, and setting a password. */
-/** New customers must confirm their email only once the shop can actually send email. */
-export const confirmsEmail = () => !!process.env.SMTP_URL || process.env.CONFIRM_EMAIL === "1";
 export async function sendMail(to: string, m: Email, shop: Sender) {
   const subject = m.subject, text = mailText(m, shop), html = mailHtml(m, shop);
   if (process.env.SMTP_URL) {

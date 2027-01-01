@@ -4,9 +4,9 @@ const shop = { businessName: "Kashmir Expertise", address: "Sonwar, Srinagar", p
 const link = "https://example.com/verify-email?token=abc_-1";
 
 test("both versions of each email carry the link, the time limit and the shop", () => {
-  for (const m of [confirmMail("Aa", link), inviteMail("Aa", link), resetMail("Aa", link)])
+  for (const m of [confirmMail("Aa", link), inviteMail("Aa", link, true), inviteMail("Aa", link, false), resetMail("Aa", link)])
     for (const out of [mailHtml(m, shop), mailText(m, shop)]) for (const x of ["Hello Aa,", link, m.lasts ?? "one hour", m.button, shop.businessName, shop.address]) expect(out).toContain(x);
-  expect(inviteMail("Aa", link).text).toContain("staff");
+  expect(inviteMail("Aa", link, true).text).toContain("staff"); expect(inviteMail("Aa", link, false).text).not.toContain("staff");
 });
 test("a name cannot put its own HTML into an email", () => {
   const html = mailHtml(resetMail(`<a href="https://bad.example">Click</a>`, link), shop);

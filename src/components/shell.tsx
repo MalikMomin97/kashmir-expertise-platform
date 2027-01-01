@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { logoutAction } from "@/app/actions";
+import { BackButton } from "./back-button";
 import { Brand } from "./brand";
 
 const ICONS: Record<string, LucideIcon> = { dashboard: House, admin: House, services: LayoutGrid, orders: Package, payments: IndianRupee, support: LifeBuoy, profile: UserRound, customers: Users, reports: ChartNoAxesColumn, staff: ShieldCheck, activity: Activity, settings: Settings, account: UserRound };
@@ -38,7 +39,7 @@ export function Shell({ nav, name, bell, small: startSmall = false, children }: 
           <form action={logoutAction}><button title={tip("Sign out")} className={`${item} !text-gold`}><LogOut aria-hidden className="size-5 shrink-0" strokeWidth={1.8} /><span className={words}>Sign out</span></button></form></div></div>
     </aside>
     <div className="min-w-0">{bell && <div aria-hidden className="sticky top-0 z-20 h-15 border-b border-line bg-white max-lg:hidden print:hidden" />}
-    <main className={`w-full min-w-0 max-w-[110rem] p-4 sm:p-7 lg:px-9 lg:py-7 print:p-0 ${tabs.length > 1 || ordering ? "max-lg:pb-28" : ""}`}><div key={path} className="page">{children}</div></main></div>
+    <main className={`w-full min-w-0 max-w-[110rem] p-4 sm:p-7 lg:px-9 lg:py-7 print:p-0 ${tabs.length > 1 || ordering ? "max-lg:pb-28" : ""}`}><div key={path} className="page">{path !== nav[0].href && <BackButton path={path} home={nav[0].href} places={nav.map((n) => n.href)} />}{children}</div></main></div>
     {tabs.length > 1 && !ordering && <nav aria-label="Shortcuts" className="fixed inset-x-0 bottom-0 z-20 flex gap-1 bg-navy px-2 pb-[max(.4rem,env(safe-area-inset-bottom))] pt-1.5 print:hidden lg:hidden">{tabs.map((n) => { const I = iconFor(n.href); return <Link key={n.href} href={n.href} aria-current={n === best ? "page" : undefined} className="flex min-h-13 min-w-0 flex-1 flex-col items-center justify-center rounded-lg text-xs font-medium text-white aria-[current=page]:bg-gold aria-[current=page]:font-bold aria-[current=page]:text-ink"><I aria-hidden className="mb-0.5 size-5" strokeWidth={1.8} /><span className="max-w-full truncate">{n.label}</span></Link>; })}</nav>}
   </div>;
 }

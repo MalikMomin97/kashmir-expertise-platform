@@ -1,6 +1,6 @@
 import { beforeAll, expect, test } from "vitest";
 import { startingPrice } from "../src/lib/core/pricing.ts";
-import { categoriesOf, filterServices, listQuery } from "../src/lib/core/service-list.ts";
+import { categoriesOf, filterServices, listQuery, startAt, tiles } from "../src/lib/core/service-list.ts";
 import { getService, listServices, saveService } from "../src/lib/core/services.ts";
 import { setup } from "./helpers.ts";
 let t: Awaited<ReturnType<typeof setup>>;
@@ -39,4 +39,14 @@ test("the list is found by ID, words, category and missing amount; returning to 
   expect(filterServices(all, { price: "none" }).every((s) => s.pricing.mode === "quote")).toBe(true);
   expect(categoriesOf(all).filter((c) => c === "Passport Services")).toHaveLength(1);
   expect(listQuery("category=Printing+%2F+Photocopy&page=2&saved=1&x=//evil").toString()).toBe("category=Printing+%2F+Photocopy&page=2");
+});
+test("customers find services by group, and a service can be moved to another group", async () => {
+  const r = await save({ code: "KE-0801", section: "Govt Forms" }); if (!r.ok) throw new Error();
+  const inGroup = async (group: string) => filterServices(tiles(await listServices(t.db, true)), { group }).some((s) => s.id === r.id);
+  expect([await inGroup("Govt Forms"), await inGroup("Online Forms")]).toEqual([true, false]);
+  expect((await save({ code: "KE-0801", section: "Online Forms" }, r.id)).ok).toBe(true);
+  expect([await inGroup("Govt Forms"), await inGroup("Online Forms")]).toEqual([false, true]);
+  expect(await save({ code: "", section: "Nonsense" })).toMatchObject({ ok: false, errors: { section: expect.anything() } });
+  expect(startAt("Nonsense", "x", "y")).toEqual({ group: "", category: "x", q: "y" });
+  expect((await listServices(t.db, false)).find((s) => s.name === "New PAN card")!.section).toBe("Govt Forms");
 });

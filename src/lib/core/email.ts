@@ -9,9 +9,9 @@ export const confirmMail = (name: string, link: string): Email => ({
   text: "Thank you for creating an account with Kashmir Expertise. Confirm your email to start ordering.",
   note: "If you were not expecting this, you can ignore this email.",
 });
-export const inviteMail = (name: string, link: string): Email => ({
+export const inviteMail = (name: string, link: string, staff: boolean): Email => ({
   subject: "Set your password for Kashmir Expertise", title: "Set your password", name, link, button: "Set my password", lasts: "one day",
-  text: "You have a staff account at Kashmir Expertise. Choose your own password, then sign in with it and this email address.",
+  text: `${staff ? "You have a staff account at" : "Thank you for creating an account with"} Kashmir Expertise. Choose your own password, then sign in with it and this email address.`,
   note: "If you were not expecting this, you can ignore this email.",
 });
 export const resetMail = (name: string, link: string): Email => ({

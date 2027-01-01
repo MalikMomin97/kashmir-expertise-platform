@@ -95,6 +95,14 @@ test("a new customer cannot sign in until they open the emailed link; each link 
   expect((await A.login(t.db, "new@example.com", "Chinar-tree7", "5")).ok).toBe(true);
   expect(await A.startEmailCheck(t.db, r.userId)).toBeNull();
 });
+test("a new customer sets their own password from the emailed link and can then sign in", async () => {
+  const r = await A.register(t.db, { name: "Link One", mobile: "9000000577", email: "link@example.com", shop_name: "", password: A.newPassword() }, "customer", false); if (!r.ok) throw new Error();
+  const i = (await A.startInvite(t.db, r.userId))!;
+  expect((await A.login(t.db, "link@example.com", "Chinar-tree7", "31")).ok).toBe(false);
+  expect((await A.resetPassword(t.db, i.token, "Chinar-tree7")).ok).toBe(true);
+  expect(await A.login(t.db, "link@example.com", "Chinar-tree7", "31")).toMatchObject({ ok: true, role: "customer" });
+  expect((await A.resetPassword(t.db, i.token, "Walnut-wood8!")).ok).toBe(false);
+});
 test("an old link stops working, links are limited, and a password reset also confirms the email", async () => {
   const r = await A.register(t.db, { name: "Slow One", mobile: "9000000556", email: "slow@example.com", shop_name: "", password: "Chinar-tree7" }, "customer", false);
   if (!r.ok) throw new Error("register");

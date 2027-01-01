@@ -63,6 +63,7 @@
   :is(a:hover, a:focus-visible) .art .b { transform: translate(9px, -6px) rotate(2deg); }
   .slot { @apply overflow-hidden rounded-lg bg-tint; }
   .tile { @apply relative flex h-full flex-col rounded-xl border-2 border-butter bg-white p-2.5; transition: border-color .2s, box-shadow .3s, transform .3s; }
+  .group-tile[aria-pressed="true"] { @apply border-gold bg-gold; }
   .tile:hover { @apply border-gold; box-shadow: 0 16px 28px -18px rgb(11 19 43 / .5); transform: translateY(-3px); }
 
   table.grid-table { @apply w-full border-collapse text-left; }

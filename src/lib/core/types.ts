@@ -1,3 +1,7 @@
+/** The groups customers choose from, in this order. Kept the same as the check in the database. */
+export const SECTIONS = ["Printing Service", "Online Forms", "Gift Items", "Designing", "Govt Forms", "Other Services"] as const;
+export type Section = typeof SECTIONS[number];
+
 export const STATUSES = {
   draft: "Draft", quote_requested: "Quote requested", quote_sent: "Quote sent", received: "Received",
   design_approval: "Design approval", in_progress: "In progress", ready: "Ready", completed: "Completed", cancelled: "Cancelled",
@@ -17,7 +21,7 @@ export type Field = {
 };
 export type Doc = { key: string; label: string; required: boolean };
 export type Service = {
-  id: string; /** The shop's own ID, such as KE-0001. May be empty. */ code: string; name: string; category: string; description: string;
+  id: string; /** The shop's own ID, such as KE-0001. May be empty. */ code: string; name: string; section: Section; category: string; description: string;
   pricing: Pricing; fields: Field[]; active: boolean; sort: number;
   documents: Doc[]; consent_text: string; approval_ref: string;
 };

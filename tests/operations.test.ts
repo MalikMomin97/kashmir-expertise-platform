@@ -119,7 +119,7 @@ test("new staff set their own password from the emailed link, which also confirm
   await t.db.query("update password_resets set expires_at=now() - interval '1 second' where user_id=$1", [r.userId]);
   expect((await A.resetPassword(t.db, late.token, "Walnut-wood8!")).ok).toBe(false);
   await S.updateStaff(t.db, owner, r.userId, { blocked: true });
-  for (const id of [r.userId, owner, await t.user()]) expect(await A.startInvite(t.db, id)).toBeNull(); // blocked, owner, customer
+  for (const id of [r.userId, owner]) expect(await A.startInvite(t.db, id)).toBeNull(); // blocked, owner
 });
 test("P3-10 staff get only what they were given, and only the owner role is all-powerful", async () => {
   const r = await S.addStaff(t.db, owner, { name: "Staff One", email: "staff@example.com", mobile: "9111111111", permissions: ["orders", "nonsense"] });

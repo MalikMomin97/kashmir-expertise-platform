@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useState, useTransition } from "react";
 import { saveServiceAction } from "@/app/actions";
-import type { Field, Pricing, Service } from "@/lib/core/types";
+import { SECTIONS, type Field, type Pricing, type Section, type Service } from "@/lib/core/types";
 
 type Opt = { label: string; add: string };
 type F = Omit<Field, "options"> & { options: Opt[] };
@@ -10,7 +10,7 @@ const show = (p: number) => String(p / 100);
 const paise = (r: string) => (r.trim() === "" || !Number.isFinite(Number(r)) ? null : Math.round(Number(r) * 100));
 
 export function ServiceEditor({ service: s, categories, back }: { service: Service | null; categories: string[]; back: string }) {
-  const [v, setV] = useState({ name: s?.name ?? "", code: s?.code ?? "", category: s?.category ?? "", description: s?.description ?? "", active: s?.active ?? true, sort: String(s?.sort ?? 100), consent_text: s?.consent_text ?? "", approval_ref: s?.approval_ref ?? "",
+  const [v, setV] = useState({ name: s?.name ?? "", code: s?.code ?? "", section: s?.section ?? "Printing Service" as Section, category: s?.category ?? "", description: s?.description ?? "", active: s?.active ?? true, sort: String(s?.sort ?? 100), consent_text: s?.consent_text ?? "", approval_ref: s?.approval_ref ?? "",
     mode: s?.pricing.mode ?? "fixed" as Pricing["mode"], base: s && s.pricing.mode !== "quote" ? show(s.pricing.basePaise) : "", min: s ? show(s.pricing.minPaise) : "0", unitLabel: s?.pricing.unitLabel ?? "piece", maxQuantity: String(s?.pricing.maxQuantity ?? 100) });
   const [fields, setFields] = useState<F[]>(s?.fields.map((f) => ({ ...f, options: f.options.map((o) => ({ label: o.label, add: show(o.addPaise) })) })) ?? []);
   const [docs, setDocs] = useState(s?.documents ?? []);
@@ -21,7 +21,7 @@ export function ServiceEditor({ service: s, categories, back }: { service: Servi
   const quote = v.mode === "quote";
   const save = () => start(async () => {
     const r = await saveServiceAction(s?.id ?? null, {
-      name: v.name, code: v.code, category: v.category, description: v.description, active: v.active, sort: Number(v.sort), documents: docs, consent_text: v.consent_text, approval_ref: v.approval_ref,
+      name: v.name, code: v.code, section: v.section, category: v.category, description: v.description, active: v.active, sort: Number(v.sort), documents: docs, consent_text: v.consent_text, approval_ref: v.approval_ref,
       pricing: { mode: v.mode, basePaise: quote ? 0 : paise(v.base), minPaise: quote ? 0 : paise(v.min), unitLabel: v.unitLabel, maxQuantity: Number(v.maxQuantity) || null },
       fields: fields.map((f) => ({ ...f, options: f.type === "select" ? f.options.map((o) => ({ label: o.label, addPaise: quote ? 0 : paise(o.add) })) : [] })),
     }, back);
@@ -34,7 +34,8 @@ export function ServiceEditor({ service: s, categories, back }: { service: Servi
     <section className="card grid gap-4 sm:grid-cols-2">
       {text("name", "Service name")}
       {text("code", "Service ID (optional)")}
-      <div className="sm:col-span-2"><label className="label" htmlFor="category">Category</label><input id="category" className="input" list="categories" value={v.category} aria-invalid={!!errors.category} onChange={(e) => set({ category: e.target.value })} /><datalist id="categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>{errors.category ? <p className="err">{errors.category}</p> : <p className="mt-1 text-sm text-mute">Pick one you already use, or type a new name.</p>}</div>
+      <div><label className="label" htmlFor="section">Group customers see it in</label><select id="section" className="input" value={v.section} onChange={(e) => set({ section: e.target.value as Section })}>{SECTIONS.map((g) => <option key={g}>{g}</option>)}</select></div>
+      <div><label className="label" htmlFor="category">Category</label><input id="category" className="input" list="categories" value={v.category} aria-invalid={!!errors.category} onChange={(e) => set({ category: e.target.value })} /><datalist id="categories">{categories.map((c) => <option key={c} value={c} />)}</datalist>{errors.category ? <p className="err">{errors.category}</p> : <p className="mt-1 text-sm text-mute">Pick one you already use, or type a new name.</p>}</div>
       <div className="sm:col-span-2">{text("description", "Short description")}</div>
       <label className="flex min-h-11 items-center gap-3"><input type="checkbox" className="size-5 accent-gold" checked={v.active} onChange={(e) => set({ active: e.target.checked })} />Customers can order this</label>
       {text("sort", "Position in list (lower comes first)", "sort", "numeric")}

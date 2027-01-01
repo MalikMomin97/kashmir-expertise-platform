@@ -2,7 +2,9 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Brand } from "@/components/brand";
 import { ServiceArt } from "@/components/service-art";
-import { ServiceGroups } from "@/components/service-grid";
+import { ServiceGrid } from "@/components/service-tiles";
+import { tiles } from "@/lib/core/service-list";
+import { SECTIONS } from "@/lib/core/types";
 import { listServices } from "@/lib/core/services";
 import { getSettings } from "@/lib/core/settings";
 import { currentUser, getDb } from "@/lib/server";
@@ -18,7 +20,7 @@ export default async function Home() {
           <div className="mt-8 flex flex-wrap gap-3"><Link className="btn !min-h-13 !px-7" href="/register">Start your order</Link><a className="btn btn-dark !min-h-13 !px-7" href="#services">Explore services</a></div></div>
         <div aria-hidden className="relative h-72 sm:h-[26rem]"><div className="leaf bottom-0 left-0 h-[82%] w-[64%]" /><div className="absolute right-0 top-0 h-[62%] w-[52%] rounded-r-full border-2 border-sun" /><span className="absolute bottom-3 left-2 size-14 rounded-full bg-navy" /><span className="absolute right-[12%] top-[56%] size-12 rounded-full bg-navy" />
           <span className="float absolute left-[4%] top-[26%] block w-[60%]"><ServiceArt name="Visiting cards" category="Cards" /></span><span className="absolute right-[3%] top-[3%] block w-[44%]"><ServiceArt name="Photo frames" category="Gifts" /></span></div></section>
-      {all.length > 0 && <section id="services" className="scroll-mt-6 pb-16"><h2 className="mb-6 !text-3xl">Services</h2><ServiceGroups services={all} /></section>}
+      {all.length > 0 && <section id="services" className="scroll-mt-6 pb-16"><h2 className="mb-6 !text-3xl">Services</h2><div className="space-y-10">{SECTIONS.map((g) => { const own = tiles(all.filter((s) => s.section === g)); return own.length > 0 && <section key={g}><div className="mb-4 flex items-baseline justify-between gap-3"><h3 className="!text-xl">{g}</h3>{own.length > 4 && <Link className="link whitespace-nowrap" href={`/services?${new URLSearchParams({ group: g })}`}>See all {own.length}</Link>}</div><ServiceGrid services={own.slice(0, 4)} /></section>; })}</div></section>}
       <section id="how" className="scroll-mt-6 pb-16"><h2 className="mb-6 !text-3xl">How ordering works</h2><ol className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">{STEPS.map(([h, t], n) => <li key={h} className={`rounded-xl p-6 pt-14 ${["bg-sage", "bg-navy text-white", "bg-coral", "bg-gold"][n]}`}><h3 className="!text-2xl">{h}</h3><p className="mt-1">{t}</p></li>)}</ol></section>
       <section id="visit" className="mb-14 scroll-mt-6 rounded-xl bg-tint p-6 sm:p-10"><h2 className="!text-3xl">Visit us in Sonwar, Srinagar</h2><p className="mt-3 text-mute">{s.address}</p><p className="mt-6 flex flex-wrap gap-3"><a className="btn btn-dark" href={`tel:${s.phone.replace(/[^+\d]/g, "")}`}>{s.phone}</a><a className="btn btn-dark" href={`mailto:${s.email}`}>{s.email}</a></p></section></main>
     <footer className="bg-navy text-white"><div className="mx-auto flex max-w-[84rem] flex-wrap items-center gap-6 px-4 py-6 sm:px-8"><Brand className="mr-auto text-base" /><Link href="/terms">Terms</Link><Link href="/privacy">Privacy</Link><Link href="/refunds">Refunds</Link></div></footer></div>;

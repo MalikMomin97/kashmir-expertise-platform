@@ -46,7 +46,7 @@ export const zodErrors = (e: z.ZodError) => {
 };
 const duplicate = (e: unknown) => {
   const c = uniqueViolation(e);
-  if (c?.includes("email")) return fail("email", "An account with this email already exists. Try signing in.");
+  if (c?.includes("email")) return fail("email", "An account with this email already exists. Sign in, or use “Forgot password” to get a new link.");
   if (c?.includes("mobile")) return fail("mobile", "An account with this mobile number already exists.");
   throw e;
 };
@@ -156,10 +156,10 @@ export async function resetPassword(db: Db, t: string, next: string): Promise<Re
   });
 }
 
-/** A link for staff to set their own password, good for one day. `resetPassword` accepts it and confirms the email. Only the newest link works. */
+/** A link for a new customer or staff member to set their own password, good for one day. `resetPassword` accepts it and confirms the email. Only the newest link works. */
 export async function startInvite(db: Db, userId: string) {
   return db.tx(async (q) => {
-    const [u] = await q.query("select id, name, email from users where id=$1 and role='staff' and status='active' for no key update", [userId]);
+    const [u] = await q.query("select id, name, email from users where id=$1 and role in ('staff','customer') and status='active' for no key update", [userId]);
     if (!u) return null;
     const t = token();
     await q.query("delete from password_resets where user_id=$1", [u.id]);

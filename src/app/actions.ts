@@ -9,7 +9,7 @@ import * as Pay from "@/lib/core/payments";
 import { parseRupees, rupees } from "@/lib/core/pricing";
 import { listQuery } from "@/lib/core/service-list";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
-import { confirmsEmail, sendMail } from "@/lib/mail";
+import { sendMail } from "@/lib/mail";
 import { confirmMail, inviteMail, resetMail } from "@/lib/core/email";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
@@ -53,16 +53,21 @@ export async function verifyEmailAction(_: FormState, f: FormData): Promise<Form
 }
 export async function registerAction(_: FormState, f: FormData): Promise<FormState> {
   const values = { name: str(f, "name"), mobile: str(f, "mobile"), email: str(f, "email"), shop_name: str(f, "shop_name") };
-  if (str(f, "password") !== str(f, "confirm")) return { ...MISMATCH, values };
   if (str(f, "terms") !== "on") return { errors: { terms: "Please read and accept these to continue." }, values };
   const db = await getDb();
   if (!(await A.allow(db, `register-ip:${A.sha(await clientIp())}`, 20, 60))) return { errors: { form: "Too many attempts. Please try again in an hour." }, values };
-  const confirm = confirmsEmail(), r = await A.register(db, { ...values, password: str(f, "password") }, "customer", !confirm);
+  // Nobody knows this first password. The customer sets their own from the emailed link, which also confirms the email.
+  const r = await A.register(db, { ...values, password: A.newPassword() }, "customer", false);
   if (!r.ok) return { errors: r.errors, values };
   await db.query("update users set terms_version=$2, terms_accepted_at=now() where id=$1", [r.userId, TERMS_VERSION]);
-  if (confirm) { await sendConfirm(r.userId); redirect("/check-email"); }
-  await startSession(r.userId);
-  redirect("/dashboard");
+  const i = (await A.startInvite(db, r.userId))!;
+  try { await sendMail(i.email, inviteMail(i.name, `${site()}/set-password?token=${i.token}`, false), await getSettings(db)); }
+  catch (e) { // without the email the account is of no use, so the customer can simply try again
+    console.error("Welcome email failed", e);
+    await db.query("delete from users where id=$1 and email_verified_at is null", [r.userId]);
+    return { errors: { form: "We could not send the email, so your account was not created. Please check the address and try again, or call us." }, values };
+  }
+  redirect("/check-email");
 }
 export async function logoutAction() { await stopSession(); redirect("/login"); }
 
@@ -264,7 +269,7 @@ export async function closeTicketAction(f: FormData) {
 async function sendInvite(id: string): Promise<FormState> {
   const db = await getDb(), i = await A.startInvite(db, id);
   if (!i) return { errors: { form: "This person cannot get a link. Check that they are not blocked." } };
-  try { await sendMail(i.email, inviteMail(i.name, `${site()}/set-password?token=${i.token}`), await getSettings(db)); }
+  try { await sendMail(i.email, inviteMail(i.name, `${site()}/set-password?token=${i.token}`, true), await getSettings(db)); }
   catch (e) { console.error("Staff email failed", e); return { errors: { form: `The email to ${i.email} could not be sent. Check the email settings, then open ${i.name} in the staff list and send the link again.` } }; }
   return { message: `We sent an email to ${i.email}. ${i.name} sets their own password from the link in it, then signs in. The link works for one day.` };
 }
