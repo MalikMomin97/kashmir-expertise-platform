@@ -4,7 +4,7 @@ import { sha } from "./auth.ts";
 
 export type Notice = { id: string; title: string; body: string; link: string; read_at: Date | null; created_at: Date };
 const add = (q: Q, who: string, param: string | null, n: { title: string; body: string; link: string }) =>
-  q.query(`insert into notices(user_id,title,body,link) select id,$2,$3,$4 from users where role<>'customer' and status='active' and ${who}`, [param, n.title, n.body.slice(0, 200), n.link]);
+  q.query(`insert into notices(user_id,title,body,link) select id,$2,$3,$4 from users where role<>'customer' and status='active' and email_verified_at is not null and ${who}`, [param, n.title, n.body.slice(0, 200), n.link]);
 type OrderRef = { id: string; number: number; assigned_to?: string | null };
 const about = (o: OrderRef, title: string, body: string) => ({ title, body, link: `/admin/orders/${o.id}` });
 

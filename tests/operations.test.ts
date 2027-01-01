@@ -8,7 +8,7 @@ import * as A from "../src/lib/core/auth.ts";
 import * as S from "../src/lib/core/staff.ts";
 import { balance, ledger } from "../src/lib/core/wallet.ts";
 import { readableFile } from "../src/lib/core/attach.ts";
-import { activity, sendQueued } from "../src/lib/core/events.ts";
+import { activity } from "../src/lib/core/events.ts";
 import { purgeFiles } from "../src/lib/core/daily.ts";
 import { report } from "../src/lib/core/reports.ts";
 import { saveService } from "../src/lib/core/services.ts";
@@ -21,7 +21,6 @@ const place = async (u: string) => { const c = card(); const r = await O.saveOrd
 const file = async (u: string) => { const b = await F.beginUpload(t.db, u, { name: "a.pdf", size: 6, type: "application/pdf" }); if (!b.ok) throw new Error(); await F.finishUpload(t.db, b.file, Buffer.from("%PDF-1"), 6); return b.file.id; };
 const as = async (id: string) => (await t.db.query<User>("select * from users where id=$1", [id]))[0];
 const st = async (id: string) => (await O.getOrder(t.db, id))!.status;
-const emails = async (k: string) => (await t.db.query("select key from emails where key like $1", [k + "%"])).length;
 
 test("P3-01 and P3-02 only allowed status moves work, each shows on the timeline", async () => {
   const u = await t.user(), id = await place(u);
@@ -29,7 +28,6 @@ test("P3-01 and P3-02 only allowed status moves work, each shows on the timeline
   for (const to of ["in_progress", "ready", "ready", "completed"]) expect((await X.advance(t.db, owner, id, to)).ok).toBe(true);
   expect((await X.advance(t.db, owner, id, "ready")).ok).toBe(false);
   expect((await X.orderExtras(t.db, id, false)).events.map((e) => e.status)).toEqual(["received", "in_progress", "ready", "completed"]);
-  expect(await emails(`ready:${id}`)).toBe(1);
   expect((await Qt.cancelOrder(t.db, { by: "shop", userId: owner }, { orderId: id, reason: "too late", refund: "0" })).ok).toBe(false);
 });
 test("unpaid orders cannot start", async () => {
@@ -88,16 +86,6 @@ test("P3-07 delivery must be priced and paid before completing; cancelling refun
   expect(await Qt.cancelOrder(t.db, { by: "shop", userId: owner }, { orderId: id, reason: "Damaged", refund: "680" })).toEqual({ ok: true, refunded: 68000 });
   expect(await O.getOrder(t.db, id)).toMatchObject({ payment_status: "refunded" });
   expect(await balance(t.db, u)).toBe(70000);
-});
-test("P3-08 each email is sent once, even by two senders, and retried after a failure", async () => {
-  await t.db.query("delete from emails");
-  const u = await t.user({ email: "mail@example.com" }), id = await place(u), sent: string[] = [];
-  await X.advance(t.db, owner, id, "in_progress"); await X.advance(t.db, owner, id, "ready");
-  await sendQueued(t.db, async () => { throw new Error("mail server down (expected in this test)"); });
-  const ok = async (to: string, s: string) => { sent.push(`${to} ${s}`); };
-  await Promise.all([sendQueued(t.db, ok), sendQueued(t.db, ok)]);
-  await sendQueued(t.db, ok);
-  expect(sent).toEqual([expect.stringMatching(/^mail@example.com Your order KE-\d+ is ready$/)]);
 });
 test("P3-09 ticket status follows the conversation and tickets are private", async () => {
   const u = await as(await t.user()), stranger = await as(await t.user()), boss = await as(owner);

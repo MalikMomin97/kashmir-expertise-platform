@@ -13,6 +13,7 @@ import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
 import { log } from "@/lib/core/events";
+import { shareOut } from "@/lib/core/share";
 import { getSettings, saveSettings } from "@/lib/core/settings";
 import { TERMS_VERSION } from "@/lib/policies";
 import { runDaily } from "@/lib/daily";
@@ -34,13 +35,18 @@ const site = () => (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$
 async function sendConfirm(userId: string) {
   const c = await A.startEmailCheck(await getDb(), userId);
   if (c) after(() => sendMail(c.email, "Confirm your email for Kashmir Expertise",
-    `Hello ${c.name},\n\nOpen this link within one hour to confirm your email and start using your account:\n${site()}/verify-email?token=${c.token}\n\nIf you did not create this account, you can ignore this email.`)
+    `Hello ${c.name},\n\nOpen this link within one hour to confirm your email and start using your account:\n${site()}/verify-email?token=${c.token}\n\nIf you were not expecting this, you can ignore this email.`)
     .catch((e) => console.error("Confirmation email failed", e)));
 }
 export async function verifyEmailAction(_: FormState, f: FormData): Promise<FormState> {
-  const id = await A.confirmEmail(await getDb(), str(f, "token").slice(0, 200));
-  if (!id) return { errors: { form: "This link has expired or was already used. Sign in with your email and password and we will send a new one." } };
-  await startSession(id);
+  const db = await getDb(), u = await A.confirmEmail(db, str(f, "token").slice(0, 200));
+  if (!u) return { errors: { form: "This link has expired or was already used. Sign in with your email and password and we will send a new one." } };
+  if (u.role !== "customer") { // staff still need the password the shop gave them
+    await db.tx(shareOut);
+    changed();
+    redirect("/login?confirmed=1");
+  }
+  await startSession(u.id);
   redirect("/dashboard");
 }
 export async function registerAction(_: FormState, f: FormData): Promise<FormState> {
@@ -70,8 +76,10 @@ export async function forgotAction(_: FormState, f: FormData): Promise<FormState
 }
 export async function resetAction(_: FormState, f: FormData): Promise<FormState> {
   if (str(f, "password") !== str(f, "confirm")) return MISMATCH;
-  const r = await A.resetPassword(await getDb(), str(f, "token"), str(f, "password"));
+  const db = await getDb(), r = await A.resetPassword(db, str(f, "token"), str(f, "password"));
   if (!r.ok) return { errors: r.errors };
+  await db.tx(shareOut); // a reset also confirms the email, so a new staff member can now get orders
+  changed();
   await stopSession();
   redirect("/login?reset=1");
 }
@@ -269,10 +277,11 @@ export async function closeTicketAction(f: FormData) {
 // Staff and settings: owner only
 export async function addStaffAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireOwner(), values = { name: str(f, "name"), email: str(f, "email"), mobile: str(f, "mobile") };
-  const r = await S.addStaff(await getDb(), u.id, { ...values, permissions: f.getAll("permission").map(String) });
+  const confirm = confirmsEmail(), r = await S.addStaff(await getDb(), u.id, { ...values, permissions: f.getAll("permission").map(String) }, !confirm);
   if (!r.ok) return { errors: r.errors, values };
+  if (confirm) await sendConfirm(r.userId);
   changed();
-  return { message: `Added. Their first password is ${r.password} and it is shown only once. Give it to them privately and ask them to change it.` };
+  return { message: `Added. Their first password is ${r.password} and it is shown only once. Give it to them privately and ask them to change it.${confirm ? " They must first open the link we emailed them." : ""}` };
 }
 export async function staffAccessAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireOwner();

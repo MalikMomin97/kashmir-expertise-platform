@@ -6,11 +6,9 @@ import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { migrate, openFromEnv, type Db } from "./core/db";
 import * as A from "./core/auth";
-import { sendQueued } from "./core/events";
 import { sendPushes } from "./core/notices";
 import { can, type Permission } from "./core/staff";
 import type { User } from "./core/types";
-import { sendMail } from "./mail";
 import { TERMS_VERSION } from "./policies";
 
 const g = globalThis as unknown as { __db?: Promise<Db> };
@@ -61,13 +59,12 @@ export async function requireStaff(permission?: Permission) {
   if (permission && !can(u, permission)) redirect("/admin?denied=1");
   return u;
 }
-/** After any change: refresh what is on screen and send waiting alerts and emails without holding up the reply. */
+/** After any change: refresh what is on screen and send waiting alerts without holding up the reply. */
 export function changed() {
   revalidatePath("/", "layout");
   after(async () => {
     const { push } = await import("./push");
     await sendPushes(await getDb(), push).catch((e) => console.error("Alerts", e));
-    await sendQueued(await getDb(), sendMail).catch((e) => console.error("Email queue", e));
   });
 }
 export async function clientIp() {

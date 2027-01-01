@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { Db, Q } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
 import { attach } from "./attach.ts";
-import { addEvent, log, orderLink, queueEmail } from "./events.ts";
+import { addEvent, log } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
 import { tellPerson, tellSupport, tellWorker } from "./notices.ts";
 import { rupees } from "./pricing.ts";
@@ -37,7 +37,6 @@ export async function advance(db: Db, by: string, orderId: string, to: string): 
     await q.query("update orders set status=$2, updated_at=now() where id=$1", [o.id, to]);
     await addEvent(q, o.id, to, by);
     await log(q, by, `Moved to ${STATUSES[to as Status]}`, ko(o));
-    if (to === "ready") await queueEmail(q, `ready:${o.id}`, o.user_id, `Your order ${ko(o)} is ready`, `${o.service_name} is ready${o.delivery_state === "collection" ? " to collect from our shop" : ""}.\n${orderLink(o.id)}`);
     if (to === "completed") await scheduleFileDeletion(q, o.id);
     return { ok: true as const };
   });
@@ -54,7 +53,7 @@ export async function setPlan(db: Db, by: string, orderId: string, assignedTo: s
   return db.tx(async (q) => {
     const o = await lockOrder(q, orderId);
     if (!o || o.status === "draft") return fail("form", GONE);
-    const [w] = assignedTo ? await q.query("select name from users where id=$1 and (id=$2::uuid or (status='active' and (role='owner' or (role='staff' and permissions ? 'orders'))))", [assignedTo, o.assigned_to]) : [{ name: "nobody" }];
+    const [w] = assignedTo ? await q.query("select name from users where id=$1 and (id=$2::uuid or (status='active' and email_verified_at is not null and (role='owner' or (role='staff' and permissions ? 'orders'))))", [assignedTo, o.assigned_to]) : [{ name: "nobody" }];
     if (!w) return fail("assigned", "Choose a person.");
     await q.query("update orders set assigned_to=$2, expected_date=$3::text::date, updated_at=now() where id=$1", [o.id, assignedTo || null, expected || null]);
     if ((assignedTo || null) !== o.assigned_to) {
@@ -82,11 +81,10 @@ export async function sendDesign(db: Db, by: string, orderId: string, fileIds: s
     if (o.payment_status === "unpaid") return fail("form", "This order has not been paid, so work cannot start.");
     if (!(await attach(q, by, fileIds, { orderId: o.id, kind: "design" }))) return fail("files", "Upload the file again.");
     await q.query("update designs set status='replaced', decided_at=now() where order_id=$1 and status='sent'", [o.id]);
-    const [d] = await q.query("insert into designs(order_id,version,file_id,note,created_by) select $1, coalesce(max(version),0)+1, $2::uuid, $3, $4::uuid from designs where order_id=$1 returning id, version", [o.id, fileIds[0], note, by]);
+    const [d] = await q.query("insert into designs(order_id,version,file_id,note,created_by) select $1, coalesce(max(version),0)+1, $2::uuid, $3, $4::uuid from designs where order_id=$1 returning version", [o.id, fileIds[0], note, by]);
     await q.query("update orders set status='design_approval', updated_at=now() where id=$1", [o.id]);
     await addEvent(q, o.id, "design_approval", by, `Design version ${d.version} sent`);
     await log(q, by, `Sent design version ${d.version}`, ko(o));
-    await queueEmail(q, `design:${d.id}`, o.user_id, `Please check the design for ${ko(o)}`, `Design version ${d.version} for ${o.service_name} is waiting for your approval.\n${orderLink(o.id)}`);
     return { ok: true as const };
   });
 }

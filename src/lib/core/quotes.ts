@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Db, Q } from "./db.ts";
 import { fail, type Result } from "./auth.ts";
-import { addEvent, log, orderLink, queueEmail } from "./events.ts";
+import { addEvent, log } from "./events.ts";
 import { issueInvoice } from "./invoices.ts";
 import { tellWorker } from "./notices.ts";
 import { MAX_ORDER_PAISE, rupees } from "./pricing.ts";
@@ -39,11 +39,10 @@ export async function sendQuote(db: Db, by: string, raw: { orderId: string; pric
     if (!o) return fail("form", GONE);
     if (o.status !== "quote_requested" && o.status !== "quote_sent") return fail("form", "This order is not waiting for a quote.");
     await q.query("update quotes set status='expired', decided_at=now() where order_id=$1 and status='sent'", [o.id]);
-    const [x] = await q.query("insert into quotes(order_id,price_paise,note,expires_at,created_by) values ($1,$2::int,$3,$4::text::timestamptz,$5) returning id", [o.id, price, note, end.toISOString(), by]);
+    await q.query("insert into quotes(order_id,price_paise,note,expires_at,created_by) values ($1,$2::int,$3,$4::text::timestamptz,$5)", [o.id, price, note, end.toISOString(), by]);
     await q.query("update orders set status='quote_sent', updated_at=now() where id=$1", [o.id]);
     await addEvent(q, o.id, "quote_sent", by, `Quote of ${rupees(price)}`);
     await log(q, by, "Sent quote", `KE-${o.number}`, rupees(price));
-    await queueEmail(q, `quote:${x.id}`, o.user_id, `Your quote for KE-${o.number}`, `We can do ${o.service_name} for ${rupees(price)}.${note ? `\n${note}` : ""}\nAccept or decline here: ${orderLink(o.id)}`);
     return { ok: true as const };
   });
 }
@@ -100,7 +99,6 @@ export async function cancelOrder(db: Db, who: { by: "customer" | "shop"; userId
       [o.id, who.by, reason, refund]);
     await addEvent(q, o.id, "cancelled", who.userId, refund ? `${rupees(refund)} refunded` : "");
     if (who.by === "shop") await log(q, who.userId, "Cancelled order", `KE-${o.number}`, `Refund: ${rupees(refund)}. ${reason}`);
-    if (refund) await queueEmail(q, `refund:${o.id}`, o.user_id, `Refund for KE-${o.number}`, `${rupees(refund)} has been returned to your wallet because ${o.service_name} was cancelled.\n${orderLink(o.id)}`);
     if (who.by === "customer") await tellWorker(q, o, `Cancelled: KE-${o.number}`, `${o.service_name}. The customer cancelled this order.`);
     await scheduleFileDeletion(q, o.id);
     return { ok: true as const, refunded: refund };

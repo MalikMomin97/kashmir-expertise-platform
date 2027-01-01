@@ -15,16 +15,17 @@ export const can = (u: Pick<User, "role" | "permissions">, p: Permission) => u.r
 const clean = (p: string[]) => [...new Set(p)].filter((x) => Object.hasOwn(PERMISSIONS, x));
 const list = (p: string[]) => p.map((x) => PERMISSIONS[x as Permission]).filter(Boolean).join(", ") || "none";
 
-export async function addStaff(db: Db, by: string, raw: { name: string; email: string; mobile: string; permissions: string[] }): Promise<Result<{ password: string }>> {
+/** `confirmed` false means they must open the emailed link before they can sign in or get orders. */
+export async function addStaff(db: Db, by: string, raw: { name: string; email: string; mobile: string; permissions: string[] }, confirmed = true): Promise<Result<{ userId: string; password: string }>> {
   const password = newPassword(), perms = clean(raw.permissions);
-  const r = await register(db, { ...raw, shop_name: "", password }, "staff");
+  const r = await register(db, { ...raw, shop_name: "", password }, "staff", confirmed);
   if (!r.ok) return r;
   await db.tx(async (q) => {
     await q.query("update users set permissions=$2::text::jsonb where id=$1", [r.userId, json(perms)]);
     await log(q, by, "Added staff", raw.name.trim(), `Can: ${list(perms)}`);
     await shareOut(q);
   });
-  return { ok: true, password };
+  return { ok: true, userId: r.userId, password };
 }
 export async function updateStaff(db: Db, by: string, id: string, change: { permissions?: string[]; blocked?: boolean }): Promise<Result> {
   if (!z.uuid().safeParse(id).success) return fail("form", "This staff member could not be found.");
@@ -48,7 +49,7 @@ export async function updateStaff(db: Db, by: string, id: string, change: { perm
     return { ok: true as const };
   });
 }
-export const listStaff = (db: Db) => db.query<User>("select id,name,email,mobile,shop_name,role,status,created_at,wallet_paise,permissions from users where role='staff' order by name");
+export const listStaff = (db: Db) => db.query<User & { confirmed: boolean }>("select id,name,email,mobile,shop_name,role,status,created_at,wallet_paise,permissions,email_verified_at is not null confirmed from users where role='staff' order by name");
 /** People an order can be given to, with how many open orders each has. */
 export const workers = (db: Db) => db.query<{ id: string; name: string; role: string; open: number }>(`select u.id,u.name,u.role,(select count(*)::int from orders o where o.assigned_to=u.id and ${OPEN}) open
-  from users u where u.status='active' and (u.role='owner' or (u.role='staff' and u.permissions ? 'orders')) order by u.name`);
+  from users u where u.status='active' and u.email_verified_at is not null and (u.role='owner' or (u.role='staff' and u.permissions ? 'orders')) order by u.name`);

@@ -5,9 +5,10 @@ import { ActionForm } from "@/components/form";
 import { currentUser } from "@/lib/server";
 import { loginAction } from "../actions";
 export const metadata = { title: "Sign in" };
-export default async function Page({ searchParams }: { searchParams: Promise<{ reset?: string }> }) {
+export default async function Page({ searchParams }: { searchParams: Promise<{ reset?: string; confirmed?: string }> }) {
   if (await currentUser()) redirect("/");
-  return <AuthPage title="Sign in" intro={(await searchParams).reset ? "Your password has been changed. Sign in with the new one." : "Order printing, design, cards and gifts."}
+  const { reset, confirmed } = await searchParams;
+  return <AuthPage title="Sign in" intro={reset ? "Your password has been changed. Sign in with the new one." : confirmed ? "Your email is confirmed. Sign in with the password the shop gave you." : "Order printing, design, cards and gifts."}
     footer={<>New here? <Link className="link" href="/register">Create an account</Link></>}>
     <ActionForm action={loginAction} submit="Sign in" fields={[
       { name: "email", label: "Email", type: "email", autoComplete: "email" },

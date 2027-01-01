@@ -90,7 +90,7 @@ test("a new customer cannot sign in until they open the emailed link; each link 
   expect(tried).toMatchObject({ ok: false, confirm: r.userId, errors: { form: A.UNCONFIRMED } });
   const c = await A.startEmailCheck(t.db, r.userId);
   expect(await A.confirmEmail(t.db, "not-a-real-link")).toBeNull();
-  expect(await A.confirmEmail(t.db, c!.token)).toBe(r.userId);
+  expect(await A.confirmEmail(t.db, c!.token)).toEqual({ id: r.userId, role: "customer" });
   expect(await A.confirmEmail(t.db, c!.token)).toBeNull();
   expect((await A.login(t.db, "new@example.com", "Chinar-tree7", "5")).ok).toBe(true);
   expect(await A.startEmailCheck(t.db, r.userId)).toBeNull();

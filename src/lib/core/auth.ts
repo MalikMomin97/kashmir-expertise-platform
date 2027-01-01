@@ -164,15 +164,15 @@ export async function startEmailCheck(db: Db, userId: string) {
   await db.query("insert into email_checks(token_hash,user_id,expires_at) values ($1,$2, now() + interval '1 hour')", [sha(t), userId]);
   return { token: t, name: u.name as string, email: u.email as string };
 }
-/** Returns the person's id when the link is good. Each link works once. */
-export async function confirmEmail(db: Db, t: string): Promise<string | null> {
+/** Returns the person when the link is good. Each link works once. */
+export async function confirmEmail(db: Db, t: string): Promise<Pick<User, "id" | "role"> | null> {
   return db.tx(async (q) => {
     const [c] = await q.query("delete from email_checks where token_hash=$1 and expires_at > now() returning user_id", [sha(t)]);
     if (!c) return null;
-    const [u] = await q.query("update users set email_verified_at=coalesce(email_verified_at, now()) where id=$1 and status='active' returning id", [c.user_id]);
+    const [u] = await q.query<Pick<User, "id" | "role">>("update users set email_verified_at=coalesce(email_verified_at, now()) where id=$1 and status='active' returning id, role", [c.user_id]);
     await q.query("delete from email_checks where user_id=$1", [c.user_id]);
-    return (u?.id as string) ?? null;
+    return u ?? null;
   });
 }
-/** Accounts never confirmed are removed after a day, so nobody can hold another person's email or mobile number. */
-export const dropUnconfirmed = (db: Db) => db.query("delete from users where role='customer' and email_verified_at is null and created_at < now() - interval '1 day' returning id");
+/** Accounts never confirmed are removed, customers after a day and staff after a week, so nobody can hold another person's email or mobile number. */
+export const dropUnconfirmed = (db: Db) => db.query("delete from users where role<>'owner' and email_verified_at is null and created_at < now() - case when role='staff' then interval '7 days' else interval '1 day' end returning id");
