@@ -7,6 +7,7 @@ import * as O from "@/lib/core/orders";
 import * as Qt from "@/lib/core/quotes";
 import * as Pay from "@/lib/core/payments";
 import { parseRupees, rupees } from "@/lib/core/pricing";
+import { listQuery } from "@/lib/core/service-list";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { confirmsEmail, sendMail } from "@/lib/mail";
 import { confirmMail, inviteMail, resetMail } from "@/lib/core/email";
@@ -108,12 +109,13 @@ export async function deleteDraftAction(f: FormData) {
   await O.deleteDraft(await getDb(), u.id, str(f, "id"));
   redirect("/orders");
 }
-export async function saveServiceAction(id: string | null, data: unknown) {
+const servicesAt = (back: string, done: string) => { const p = listQuery(String(back)); p.set(done, "1"); return `/admin/services?${p}`; };
+export async function saveServiceAction(id: string | null, data: unknown, back = "") {
   const u = await requireStaff("services");
   const r = await saveService(await getDb(), id, data, u.id);
   if (!r.ok) return { errors: r.errors };
   changed();
-  redirect("/admin/services?saved=1");
+  redirect(servicesAt(back, "saved"));
 }
 export async function setServiceActiveAction(id: string, active: boolean): Promise<{ error?: string }> {
   const u = await requireStaff("services");
@@ -122,12 +124,12 @@ export async function setServiceActiveAction(id: string, active: boolean): Promi
   changed();
   return {};
 }
-export async function deleteServiceAction(id: string): Promise<{ error?: string }> {
+export async function deleteServiceAction(id: string, back = ""): Promise<{ error?: string }> {
   const u = await requireStaff("services");
   const r = await deleteService(await getDb(), String(id), u.id);
   if (!r.ok) return { error: Object.values(r.errors)[0] };
   changed();
-  redirect("/admin/services?deleted=1");
+  redirect(servicesAt(back, "deleted"));
 }
 export async function blockAction(f: FormData) {
   const u = await requireStaff("customers");

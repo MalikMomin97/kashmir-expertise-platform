@@ -1,5 +1,3 @@
-import type { Category } from "@/lib/core/types";
-
 const PINE = "#0b132b", DEEP = "#0b132b", GOLD = "#f7ce5b", CROCUS = "#31406f", ROSE = "#ee8a7d", LINE = "#d5d5d5";
 const lines = (x: number, y: number, widths: number[], gap = 10, fill = LINE) => widths.map((w, i) => <rect key={i} x={x} y={y + i * gap} width={w} height="4" rx="2" fill={fill} />);
 const shadow = { filter: "drop-shadow(0 8px 9px rgb(16 24 39 / .22))" };
@@ -26,8 +24,10 @@ const ART = {
     <g className="b" style={shadow}><g transform="rotate(5 200 110)"><rect x="142" y="72" width="112" height="70" rx="8" fill="#9fc8b0" /><rect x="152" y="84" width="26" height="32" rx="3" fill="#fff" />{lines(188, 88, [54, 42, 50], 11, "#ffffff")}<circle cx="238" cy="130" r="13" fill={GOLD} /><path d="m232 130 4.5 4.5 8-9" fill="none" stroke={DEEP} strokeWidth="3" /></g></g></>,
 };
 const BY_NAME: [RegExp, keyof typeof ART][] = [[/visiting|business card/i, "visiting"], [/plastic|\bid\b|pvc|membership/i, "plastic"], [/bill|receipt|invoice/i, "bill"], [/letter|envelope|pamphlet|leaflet|flyer/i, "letter"], [/\bsign|board|acrylic|glow/i, "board"], [/banner|flex|poster|vinyl/i, "banner"], [/logo|design/i, "design"], [/frame|mat\b|mats\b|mug|gift/i, "frame"]];
-const BY_CATEGORY: Record<Category, keyof typeof ART> = { printing: "banner", design: "design", cards: "visiting", gifts: "frame", csc: "document" };
+const BY_CATEGORY: [RegExp, keyof typeof ART][] = [[/design|media/i, "design"], [/gift/i, "frame"], [/^cards$/i, "visiting"], [/photocopy/i, "letter"], [/^print/i, "banner"]];
+/** Forms and certificates look like documents, whatever words are in their names. */
+const PRODUCT = /print|design|media|card(s)?$|gift/i;
 
 /** A drawing of the product, picked from the service's name, or its category when the name says nothing. */
-export const ServiceArt = ({ name, category }: { name: string; category: Category }) =>
-  <svg aria-hidden viewBox="20 -17 280 210" className="art">{ART[category === "csc" ? "document" : BY_NAME.find(([r]) => r.test(name))?.[1] ?? BY_CATEGORY[category]]}</svg>;
+export const ServiceArt = ({ name, category }: { name: string; category: string }) =>
+  <svg aria-hidden viewBox="20 -17 280 210" className="art">{ART[PRODUCT.test(category) ? [...BY_NAME.map(([r, a]) => [r.test(name), a] as const), ...BY_CATEGORY.map(([r, a]) => [r.test(category), a] as const)].find(([yes]) => yes)?.[1] ?? "document" : /gift|mug|frame/i.test(name) ? "frame" : "document"]}</svg>;

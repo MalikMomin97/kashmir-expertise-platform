@@ -57,9 +57,10 @@ export function priceLines(s: Pick<Service, "pricing" | "fields" | "name">, inpu
 export const rupees = (p: number) =>
   "₹" + (p / 100).toLocaleString("en-IN", { minimumFractionDigits: p % 100 ? 2 : 0, maximumFractionDigits: 2 });
 
-export function startingPrice(s: Pick<Service, "pricing">): string {
+/** "From" only when a choice can make it cost more. */
+export function startingPrice(s: Pick<Service, "pricing" | "fields">): string {
   const p = s.pricing;
-  return p.mode === "quote" ? "Price on request" : `From ${rupees(p.basePaise)} / ${p.mode === "area" ? "sq ft" : p.unitLabel}`;
+  return p.mode === "quote" ? "Price on request" : `${s.fields.some((f) => f.options.some((o) => o.addPaise > 0)) ? "From " : ""}${rupees(p.basePaise)} / ${p.mode === "area" ? "sq ft" : p.unitLabel}`;
 }
 /** "250" or "250.50" to paise; null when it is not a plain amount. */
 export function parseRupees(s: string): number | null {

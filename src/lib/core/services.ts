@@ -8,7 +8,8 @@ import type { Service } from "./types.ts";
 const paise = z.number({ error: "Enter a price." }).int().min(0, "Prices cannot be negative.").max(100_000_000, "That price is too large.");
 export const serviceSchema = z.object({
   name: z.string().trim().min(2, "Enter a service name.").max(100),
-  category: z.enum(["printing", "design", "cards", "gifts", "csc"]),
+  code: z.string().trim().max(20, "Keep the service ID under 20 characters.").default(""),
+  category: z.string().trim().min(2, "Enter a category.").max(60, "Keep the category under 60 characters."),
   description: z.string().trim().max(500),
   active: z.boolean(),
   sort: z.number().int().min(0).max(9999).catch(0),
@@ -27,8 +28,8 @@ export const serviceSchema = z.object({
 }).superRefine((s, c) => {
   const issue = (message: string) => c.addIssue({ code: "custom", path: ["fields"], message });
   if (new Set(s.fields.map((f) => f.key)).size !== s.fields.length) issue("Two options share the same key. Remove one and add it again.");
-  if (s.category === "csc" && s.active && s.approval_ref.length < 5) c.addIssue({ code: "custom", path: ["approval_ref"], message: "Record who approved this, the reference and the date before switching it on." });
-  if (s.category === "csc" && s.documents.length && !s.consent_text) c.addIssue({ code: "custom", path: ["consent_text"], message: "Add the consent the customer must give." });
+  if (s.documents.length && s.active && s.approval_ref.length < 5) c.addIssue({ code: "custom", path: ["approval_ref"], message: "Record who approved this, the reference and the date before switching it on." });
+  if (s.documents.length && !s.consent_text) c.addIssue({ code: "custom", path: ["consent_text"], message: "Add the consent the customer must give." });
   if (new Set(s.documents.map((x) => x.key)).size !== s.documents.length) issue("Two documents share the same key. Remove one and add it again.");
   for (const f of s.fields) {
     if (f.type !== "select") continue;
@@ -42,12 +43,14 @@ export async function saveService(db: Db, id: string | null, raw: unknown, by: s
   const p = serviceSchema.safeParse(raw);
   if (!p.success) { const i = p.error.issues[0]; return fail(String(i.path[0] === "pricing" ? i.path[1] : i.path[0] ?? "form"), i.message); }
   const d = p.data;
-  const v = [d.name, d.category, d.description, json(d.pricing), json(d.fields), d.active, d.sort, json(d.documents), d.consent_text, d.approval_ref];
+  const v = [d.name, d.category, d.description, json(d.pricing), json(d.fields), d.active, d.sort, json(d.documents), d.consent_text, d.approval_ref, d.code];
   return db.tx(async (q) => {
+  // Two services may not share an ID. The unique index settles the rare race.
+  if (d.code && (await q.query("select 1 from services where code=$1 and ($2::uuid is null or id<>$2::uuid)", [d.code, id])).length) return fail("code", "Another service already has this ID.");
   const [old] = id ? await q.query<Service>("select * from services where id=$1 for update", [id]) : [];
   const [r] = id
-    ? await q.query("update services set name=$1,category=$2,description=$3,pricing=$4::text::jsonb,fields=$5::text::jsonb,active=$6,sort=$7,documents=$8::text::jsonb,consent_text=$9,approval_ref=$10,updated_at=now() where id=$11 returning id", [...v, id])
-    : await q.query("insert into services(name,category,description,pricing,fields,active,sort,documents,consent_text,approval_ref) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8::text::jsonb,$9,$10) returning id", v);
+    ? await q.query("update services set name=$1,category=$2,description=$3,pricing=$4::text::jsonb,fields=$5::text::jsonb,active=$6,sort=$7,documents=$8::text::jsonb,consent_text=$9,approval_ref=$10,code=$11,updated_at=now() where id=$12 returning id", [...v, id])
+    : await q.query("insert into services(name,category,description,pricing,fields,active,sort,documents,consent_text,approval_ref,code) values ($1,$2,$3,$4::text::jsonb,$5::text::jsonb,$6,$7,$8::text::jsonb,$9,$10,$11) returning id", v);
   if (!r) return fail("form", "This service no longer exists.");
   if (by) await log(q, by, old ? "Changed service" : "Added service", d.name, `${old ? `${startingPrice(old)}, ${old.active ? "on" : "off"} → ` : ""}${startingPrice(d)}, ${d.active ? "on" : "off"}${d.approval_ref ? `. Approval: ${d.approval_ref}` : ""}`);
   return { ok: true as const, id: r.id as string };
@@ -86,18 +89,18 @@ const price = (mode: "fixed" | "area" | "quote", base: number, unitLabel: string
 
 /** Sample catalogue from SRS section 4. Prices are placeholders for the owner to replace. */
 export const SAMPLE = [
-  { name: "Visiting cards", category: "cards", description: "Printed visiting cards in packs of 100.", pricing: price("fixed", 200, "pack of 100"), fields: [sel("paper", "Paper", ["Standard 300 gsm", 0], ["Premium 350 gsm", 80]), sel("sides", "Sides", ["One side", 0], ["Two sides", 60]), sel("finish", "Finish", ["Plain", 0], ["Matt lamination", 50], ["Gloss lamination", 50]), txt("text", "Name and details to print")] },
-  { name: "Plastic cards", category: "cards", description: "Durable plastic cards for staff IDs, membership and loyalty.", pricing: price("fixed", 60, "card"), fields: [sel("sides", "Sides", ["One side", 0], ["Two sides", 20])] },
-  { name: "Bill books", category: "printing", description: "A5 bill books with your shop details.", pricing: price("fixed", 180, "book"), fields: [sel("copies", "Copies", ["1+1", 0], ["1+2", 50], ["1+3", 100]), txt("serial", "Starting serial number")] },
-  { name: "Letterheads", category: "printing", description: "A4 letterheads in packs of 100.", pricing: price("fixed", 350, "pack of 100"), fields: [sel("paper", "Paper", ["90 gsm", 0], ["100 gsm bond", 100])] },
-  { name: "Flex banner", category: "printing", description: "Large-format flex printing, priced by size.", pricing: price("area", 15, "banner", 150), fields: [sel("material", "Material", ["Normal flex", 0], ["Star flex", 15]), sel("finish", "Finishing", ["Eyelets", 0], ["Plain cut", 0])] },
-  { name: "Sign and acrylic boards", category: "printing", description: "Custom boards made and installed. We send you a quote first.", pricing: price("quote", 0, "board"), fields: [txt("size", "Approximate size", true), sel("material", "Material", ["Acrylic", 0], ["Flex with frame", 0], ["Not sure", 0]), sel("install", "Installation", ["Needed", 0], ["Not needed", 0]), txt("place", "Installation address")] },
-  { name: "Graphic design", category: "design", description: "Designs for print or social media.", pricing: price("fixed", 300, "design"), fields: [sel("type", "Design type", ["Social media post", 0], ["Banner or poster", 200], ["Logo", 700]), txt("brief", "What should it say and show?", true)] },
-  { name: "Photo frames and mats", category: "gifts", description: "Personalised frames, prayer mats and velvet mats.", pricing: price("fixed", 400, "piece"), fields: [sel("item", "Item", ["Photo frame", 0], ["Prayer mat", 300], ["Velvet mat", 200]), sel("size", "Size", ["Small", 0], ["Medium", 150], ["Large", 350]), txt("text", "Name or message to add")] },
+  { name: "Visiting cards", category: "Cards", description: "Printed visiting cards in packs of 100.", pricing: price("fixed", 200, "pack of 100"), fields: [sel("paper", "Paper", ["Standard 300 gsm", 0], ["Premium 350 gsm", 80]), sel("sides", "Sides", ["One side", 0], ["Two sides", 60]), sel("finish", "Finish", ["Plain", 0], ["Matt lamination", 50], ["Gloss lamination", 50]), txt("text", "Name and details to print")] },
+  { name: "Plastic cards", category: "Cards", description: "Durable plastic cards for staff IDs, membership and loyalty.", pricing: price("fixed", 60, "card"), fields: [sel("sides", "Sides", ["One side", 0], ["Two sides", 20])] },
+  { name: "Bill books", category: "Printing", description: "A5 bill books with your shop details.", pricing: price("fixed", 180, "book"), fields: [sel("copies", "Copies", ["1+1", 0], ["1+2", 50], ["1+3", 100]), txt("serial", "Starting serial number")] },
+  { name: "Letterheads", category: "Printing", description: "A4 letterheads in packs of 100.", pricing: price("fixed", 350, "pack of 100"), fields: [sel("paper", "Paper", ["90 gsm", 0], ["100 gsm bond", 100])] },
+  { name: "Flex banner", category: "Printing", description: "Large-format flex printing, priced by size.", pricing: price("area", 15, "banner", 150), fields: [sel("material", "Material", ["Normal flex", 0], ["Star flex", 15]), sel("finish", "Finishing", ["Eyelets", 0], ["Plain cut", 0])] },
+  { name: "Sign and acrylic boards", category: "Printing", description: "Custom boards made and installed. We send you a quote first.", pricing: price("quote", 0, "board"), fields: [txt("size", "Approximate size", true), sel("material", "Material", ["Acrylic", 0], ["Flex with frame", 0], ["Not sure", 0]), sel("install", "Installation", ["Needed", 0], ["Not needed", 0]), txt("place", "Installation address")] },
+  { name: "Graphic design", category: "Design", description: "Designs for print or social media.", pricing: price("fixed", 300, "design"), fields: [sel("type", "Design type", ["Social media post", 0], ["Banner or poster", 200], ["Logo", 700]), txt("brief", "What should it say and show?", true)] },
+  { name: "Photo frames and mats", category: "Gifts", description: "Personalised frames, prayer mats and velvet mats.", pricing: price("fixed", 400, "piece"), fields: [sel("item", "Item", ["Photo frame", 0], ["Prayer mat", 300], ["Velvet mat", 200]), sel("size", "Size", ["Small", 0], ["Medium", 150], ["Large", 350]), txt("text", "Name or message to add")] },
 ] as const;
 
 export async function seedServices(db: Db) {
-  const [c] = await db.query("select count(*)::int n from services where category<>'csc'");
+  const [c] = await db.query("select count(*)::int n from services where documents='[]'");
   if (c.n) return 0;
   for (const [i, s] of SAMPLE.entries()) {
     const r = await saveService(db, null, { ...s, active: true, sort: (i + 1) * 10 });

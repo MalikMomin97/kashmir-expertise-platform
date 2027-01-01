@@ -122,8 +122,8 @@ test("price lines always add up to the total", () => {
   }
   expect(priceLines(flex, input(o, 1), null)).toEqual([]);
 });
-test("switching a service on still needs an approval for CSC services", async () => {
-  const u = await t.user(), [csc] = await t.db.query("select id from services where category='csc' limit 1"), s = t.svc("Bill books");
+test("switching a service on still needs an approval when it asks for documents", async () => {
+  const u = await t.user(), [csc] = await t.db.query("select id from services where documents<>'[]' limit 1"), s = t.svc("Bill books");
   expect((await setServiceActive(t.db, csc.id as string, true, u)).ok).toBe(false);
   expect((await setServiceActive(t.db, s.id, false, u)).ok).toBe(true);
   expect(await getService(t.db, s.id)).toMatchObject({ active: false, pricing: s.pricing, fields: s.fields });
