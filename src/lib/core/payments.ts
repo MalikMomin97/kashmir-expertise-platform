@@ -27,16 +27,17 @@ const record = (q: Q, o: Order, type: EntryType, paise: number, by: string, reas
   q.query(`insert into wallet_entries(user_id,type,amount_paise,balance_after,order_id,reason,created_by,method)
     select id,$2,$3::int,wallet_paise,$4,$5,$6,'upi' from users where id=$1`, [o.user_id, type, paise, o.id, reason, by]);
 
-/** The customer says they have paid. Alerts the people who check payments, once. */
-export async function claimPaid(db: Db, userId: string, orderId: string): Promise<Result> {
+export type Claim = { orderId: string; number: number; service: string; paise: number; delivery: boolean; name: string; mobile: string; email: string };
+/** The customer says they have paid. Alerts the people who check payments, once: `claim` is null when they had already said so. */
+export async function claimPaid(db: Db, userId: string, orderId: string): Promise<Result<{ claim: Claim | null }>> {
   return db.tx(async (q) => {
     const o = await lock(q, orderId), due = o && amountDue(o);
     if (!o || o.user_id !== userId) return fail("form", GONE);
-    if (!due || o.paid_claim_at) return { ok: true as const };
+    if (!due || o.paid_claim_at) return { ok: true as const, claim: null };
     await q.query("update orders set paid_claim_at=now(), updated_at=now() where id=$1", [o.id]);
-    const [u] = await q.query("select name from users where id=$1", [userId]);
+    const [u] = await q.query("select name,mobile,email from users where id=$1", [userId]);
     await tellPayments(q, o, `Check payment: KE-${o.number}`, `${u.name} says they paid ${rupees(due.paise)}. Check your UPI app.`);
-    return { ok: true as const };
+    return { ok: true as const, claim: { orderId: o.id, number: o.number, service: o.service_name, paise: due.paise, delivery: due.type === "delivery_charge", name: u.name, mobile: u.mobile, email: u.email } };
   });
 }
 /** `expected` is the amount staff saw on the page, so a changed amount is never confirmed by mistake. */

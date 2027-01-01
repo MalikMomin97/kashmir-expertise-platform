@@ -43,7 +43,8 @@ test("saying “I have paid” alerts the owner and payment staff once, and neve
   const cashier = await who("Cashier", "9000000701", ["orders", "wallet"]), helper = await who("Helper", "9000000702", ["support"]);
   const checks = async (x: string) => (await N.listNotices(t.db, x)).rows.filter((r) => r.title === `Check payment: KE-${n}`);
   expect((await P.claimPaid(t.db, await t.user(), id)).ok).toBe(false);
-  await Promise.all([P.claimPaid(t.db, u, id), P.claimPaid(t.db, u, id)]);
+  const told = (await Promise.all([P.claimPaid(t.db, u, id), P.claimPaid(t.db, u, id)])).map((r) => r.ok && r.claim).filter(Boolean);
+  expect(told).toEqual([expect.objectContaining({ orderId: id, delivery: false, paise: 60000, name: "Rafiq" })]); // one email, even for a double tap
   expect((await checks(owner)).map((r) => r.body)).toEqual(["Rafiq says they paid ₹600. Check your UPI app."]);
   expect([(await checks(cashier)).length, (await checks(helper)).length]).toEqual([1, 0]);
   expect((await get(id)).payment_status).toBe("unpaid");

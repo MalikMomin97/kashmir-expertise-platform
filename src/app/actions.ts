@@ -10,7 +10,7 @@ import { parseRupees, rupees } from "@/lib/core/pricing";
 import { listQuery } from "@/lib/core/service-list";
 import { deleteService, saveService, setServiceActive } from "@/lib/core/services";
 import { sendMail } from "@/lib/mail";
-import { confirmMail, inviteMail, resetMail } from "@/lib/core/email";
+import { confirmMail, inviteMail, paidMail, resetMail } from "@/lib/core/email";
 import { z } from "zod";
 import * as X from "@/lib/core/workflow";
 import * as S from "@/lib/core/staff";
@@ -145,8 +145,13 @@ export async function blockAction(f: FormData) {
 // Paying by UPI scanner
 export async function claimPaidAction(id: string) {
   const u = await requireCustomer();
-  await Pay.claimPaid(await getDb(), u.id, String(id));
+  const db = await getDb(), r = await Pay.claimPaid(db, u.id, String(id)), c = r.ok ? r.claim : null;
   changed();
+  // Sent after the reply, so a slow or failed email never holds up the customer. The bell in the app has the same news.
+  if (c && await A.allow(db, `paid-mail:${u.id}`, 20, 1440)) after(async () => {
+    const s = await getSettings(db);
+    await sendMail(s.email, paidMail(s.businessName, c, `${site()}/admin/orders/${c.orderId}`), s, c.email).catch((e) => console.error("Payment email failed", e));
+  });
 }
 export async function markPaidAction(_: FormState, f: FormData): Promise<FormState> {
   const u = await requireStaff("wallet"), note = str(f, "note");
