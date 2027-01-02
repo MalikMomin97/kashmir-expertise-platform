@@ -20,19 +20,18 @@ export function getDb(): Promise<Db> {
   })().catch((e) => { g.__db = undefined; throw e; }));
 }
 
-const COOKIE = "ke_session";
+/** Online, the browser itself enforces this name: only this exact site can set the cookie, and only over HTTPS. */
+const SECURE = (process.env.APP_URL ?? "").startsWith("https://") || !!process.env.VERCEL, COOKIE = SECURE ? "__Host-ke_session" : "ke_session";
+const OPTIONS = { httpOnly: true, sameSite: "lax", path: "/", secure: SECURE } as const;
 export const sessionToken = async () => (await cookies()).get(COOKIE)?.value ?? null;
 export async function startSession(userId: string) {
   const t = await A.createSession(await getDb(), userId);
-  (await cookies()).set(COOKIE, t, {
-    httpOnly: true, sameSite: "lax", path: "/", maxAge: A.SESSION_DAYS * 86400,
-    secure: (process.env.APP_URL ?? "").startsWith("https://") || !!process.env.VERCEL,
-  });
+  (await cookies()).set(COOKIE, t, { ...OPTIONS, maxAge: A.SESSION_DAYS * 86400 });
 }
 export async function stopSession() {
   const t = await sessionToken();
   if (t) await A.endSession(await getDb(), t);
-  (await cookies()).delete(COOKIE);
+  (await cookies()).set(COOKIE, "", { ...OPTIONS, maxAge: 0 }); // a plain delete leaves out Secure, and the browser would ignore it
 }
 export const currentUser = cache(async () => {
   const t = await sessionToken();
